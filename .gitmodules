@@ -8,3 +8,6 @@
 [submodule "lib/interfaces"]
 	path = lib/interfaces
 	url = https://github.com/adamboardman/pico-interfaces.git
+[submodule "lib/pll"]
+	path = lib/pll
+	url = git@github.com:Cirromulus/pll-playground.git

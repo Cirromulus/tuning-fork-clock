@@ -10,11 +10,12 @@
 #include "absolute_time.hpp"
 #include "reference_tick.hpp"
 #include "command.hpp"
+#include "fork_measurement.hpp"
 
 #include "tests.hpp"
 
 #include <pico/stdlib.h>
-#include <pico/util/queue.h>
+
 
 // #include <pico/multicore.h>
 
@@ -26,68 +27,32 @@
 using namespace std::literals;
 
 
-void
-jump_start_fork(uint16_t duration_ms);
+// TODO: Environment sample class
 
-void
-setup_fork_input(bool enable = true);
+// will be set to true by environment sample timer
+static volatile bool shouldSampleEnvironment = false;
+repeating_timer_t environment_sample_timer;
 
 // Timer for enviroment sampling (i.e. Temp)
 bool
 env_sample_callback(repeating_timer_t *rt);
 
-// the fork cycle counter
-void
-fork_osc_callback(uint gpio, uint32_t events);
+
+// --------------
+
+using TheFork = Fork<
+    Parameters{
+        .sensePin = config::forkWatchPin,
+        .drivePin = config::forkWatchPin,
+        .expectedFrequencyHz = config::expectedOscFreq,
+        .maxExpectedDeviationHz = config::expectedDeviation
+    }
+>;
 
 // TODO: Add thread that
 // watches serial input for set-time commands.
 // Might also do the display sometime, perhaps.
 
-
-// --------------
-
-struct ForkMeasurement
-{
-    OscCount internalReference;
-    std::optional<OscCount> externalReference;
-};
-
-// ugh, globals
-queue_t period_fifo;
-
-// will be set to true by environment samle timer
-static volatile bool shouldSampleEnvironment = false;
-repeating_timer_t environment_sample_timer;
-
-using ExternalReferenceClock = clocksource::External<config::referenceClockPin,
-                                                     config::referenceClockFrequency>;
-ExternalReferenceClock* externalReferenceClock = nullptr;
-
-// --------------
-
-// Todo: Named parameter or something better readable
-void
-setup_fork_input(bool enable)
-{
-    if (enable)
-    {
-        gpio_set_dir(config::forkWatchPin, GPIO_IN);
-        gpio_put(config::forkWatchPin, 0);  // probably
-        gpio_set_pulls(config::forkWatchPin, false, true);    // "Weak" pulldown
-    }
-    else
-    {
-        gpio_set_dir(config::forkWatchPin, GPIO_OUT);
-        gpio_put(config::forkWatchPin, 0);
-    }
-    gpio_set_function(config::forkWatchPin, GPIO_FUNC_SIO);
-    // enable or disable the callback
-    gpio_set_irq_enabled_with_callback(config::forkWatchPin,
-                                    GPIO_IRQ_EDGE_RISE,
-                                    enable,
-                                    &fork_osc_callback);
-}
 
 int
 main()
@@ -137,9 +102,7 @@ main()
         display.showError("Failed to add enviroment sampling timer");
     }
 
-
-    queue_init(&period_fifo, sizeof(ForkMeasurement), config::fifoSize);
-    setup_fork_input(true);
+    TheFork::setup();
 
     // -- init done --
 
@@ -162,8 +125,8 @@ main()
     while(true)
     {
         // Get new fork osc count from counter ITR
-        ForkMeasurement forkMeasurement;
-        if (!queue_try_remove(&period_fifo, &forkMeasurement))
+        Measurement forkMeasurement;
+        if (!queue_try_remove(&TheFork::period_fifo, &forkMeasurement))
         {
             // There is no new oscCount to get, currently.
 
@@ -173,7 +136,7 @@ main()
             {
                 display.showError("NoSignal");
                 status.noSignal();
-                jump_start_fork(500);
+                TheFork::jump_start(500);
             }
 
             // --------------------------------------------------------------
@@ -321,80 +284,10 @@ main()
     return 0;
 }
 
-void fork_osc_callback(uint gpio, uint32_t events)
-{
-    // we just assume that this callback is only used for the correct gpio
-    // if (gpio != config::forkWatchPin) {...}
-
-    // Hot cycle:
-    // The more repeatable this counts, the better phase variance gets
-    static size_t currentCycle = 0;
-    static AbsTime cycleStartTime_internal = clocksource::Internal::getCurrentReferenceTicks();
-    static std::optional<AbsTime> cycleStartTime_external = externalReferenceClock->getCurrentReferenceTicks();
-
-    if (currentCycle >= config::periodsPerMeasurement)
-    {
-        const AbsTime now_internal = clocksource::Internal::getCurrentReferenceTicks();
-        const std::optional<AbsTime> now_external = externalReferenceClock->getCurrentReferenceTicks();
-
-        ForkMeasurement newMeasurement{};
-        newMeasurement.internalReference = now_internal - cycleStartTime_internal;
-        // I don't know whether this is actually readable or not... if both have value, then do difference.
-        newMeasurement.externalReference = now_external.and_then(
-                [](const AbsTime& now){
-                    return cycleStartTime_external.transform(
-                        [&now](const AbsTime& startTime){ return static_cast<DiffTime>(now - startTime);}
-                    );
-                });
-        if (!queue_try_add(&period_fifo, &newMeasurement))
-        {
-            // this happens if we can't consume the counts
-            // in the main estimate & display loop
-            // Should not happen. Especially not regularly.
-            printf("FIFO was full\n");
-        };
-
-        cycleStartTime_internal = now_internal;
-        cycleStartTime_external = now_external;
-        currentCycle = 0;
-    }
-    else
-    {
-        currentCycle++;
-    }
-}
-
 bool
 env_sample_callback(repeating_timer_t*)
 {
     // as simple as it gets. Is not realtime-critical.
     shouldSampleEnvironment = true;
     return true; // keep repeating
-}
-
-void
-jump_start_fork(uint16_t duration_ms)
-{
-    setup_fork_input(false);
-
-    static constexpr OscCount period_us = config::toMicroseconds(config::expectedOscFreq);
-    // this division is not precise, so we probably will be slightly out of tune!
-    static constexpr OscCount halfPeriod_us = period_us / 2;
-    static_assert(period_us - (halfPeriod_us * 2) < config::expectedDeviation / 2, "Too much out of tune!");
-
-    const OscCount periodsToStimulate = (duration_ms * 1000) / period_us;
-
-
-    // instead of rounding up, loop always one more time than requested (hehe)
-    for (OscCount i = 0; i <= periodsToStimulate; i++)
-    {
-        gpio_put(config::forkWatchPin, false);
-        sleep_us(period_us / 2);
-        gpio_put(config::forkWatchPin, true);
-        sleep_us(period_us / 2);
-    }
-    gpio_put(config::forkWatchPin, false);
-
-    // todo: Setup whatever it was before instead!
-    setup_fork_input(true);
 }
