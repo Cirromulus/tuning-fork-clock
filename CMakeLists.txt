@@ -51,6 +51,11 @@ pico_generate_pio_header(stimmgabeluhr
         OUTPUT_DIR ${CMAKE_CURRENT_LIST_DIR}/generated
 )
 
+# during testing.
+add_compile_definitions(stimmgabeluhr
+        PARAM_ASSERTIONS_ENABLED_HARDWARE_ADC=1
+)
+
 target_link_libraries(stimmgabeluhr
         pico_stdlib
         pico_mcp23017

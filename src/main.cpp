@@ -53,6 +53,11 @@ using TheFork = Fork<
 // watches serial input for set-time commands.
 // Might also do the display sometime, perhaps.
 
+// TODO: Move somewhere else!!
+using ExternalReferenceClock = clocksource::External<config::referenceClockPin,
+                                                     config::referenceClockFrequency>;
+// Especially that.
+ExternalReferenceClock* externalReferenceClock = nullptr;
 
 int
 main()
@@ -166,7 +171,7 @@ main()
 
         const Measurement& forkMeasurement = *maybeForkMeasurement;
 
-        // Set status "default", will be overwritten later if something errorred
+        // Set status "default", will be overwritten later if something errored
         status.expectedFrequency(forkMeasurement.externalReference.has_value());
 
 
