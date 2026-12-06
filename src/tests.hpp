@@ -4,7 +4,6 @@
 #include <lib/bme280.hpp>
 #include <lib/hdsp_21xx.hpp>
 #include "display.hpp"
-#include "reference_tick.hpp"
 
 
 // This file holds more or less stale test functions
@@ -121,8 +120,8 @@ void externalSourceTest(const ExternalSource& externalClockSource, ClockDisplay&
             printf("Time since ReferenceClock: %llu\n", timeSinceStable_us);
             // const auto maybeSomeThing = externalClockSource.lookIntoStateMachine();
             // printf("Something inside: %d\n", maybeSomeThing.value_or(-1));
-            const AbsTime& tss_us = *timeSinceStable_us;
-            const AbsTime eightDigits = tss_us % 100'000'000;
+            const uint64_t& tss_us = *timeSinceStable_us;
+            const uint64_t eightDigits = tss_us % 100'000'000;
             display.setElapsedTimeSinceBoot_us(eightDigits * 1'000'000);
             display.update();
         }

@@ -1,10 +1,9 @@
 #pragma once
 
-#include <include/config.hpp>
+// #include <include/config.hpp>
 
 #include <stdio.h>      // Only for debug prints
 #include <hardware/pio.h>
-#include <hardware/dma.h>
 // #include <hardware/clocks.h>
 #include <pulsecounter.pio.h>
 #include <pico/time.h>  // Only used for timeout
@@ -12,24 +11,16 @@
 #include <atomic>
 #include <optional>
 
+// This is not converted to std::chrono clock interface,
+// because it can only "maybe" return a value.
+
 namespace clocksource
 {
 
-
-struct Internal
-{
-
-static AbsTime
-getCurrentReferenceTicks();
-
-static AbsTime
-getTimeSinceReferenceStable_us();
-
-};
-
+using TickType = uint64_t;
 
 template <unsigned inputPinNr,
-          AbsTime referenceClockFrequency>
+          uint64_t referenceClockFrequencyHz>
 struct External
 {
     // This is static, so for the same pin we can't have different counters callbacks.
@@ -110,7 +101,7 @@ public:
     }
 
     template <bool debug = false>
-    std::optional<AbsTime>
+    std::optional<TickType>
     getCurrentReferenceTicks() const
     {
         // flush rx fifo in case there was a timeout
@@ -131,7 +122,7 @@ public:
         // (aliasing of timer sources, delayed instruction of CPU?)
         // there may be the need to wait for a longer (perceived) time.
         static constexpr unsigned maxCyclesToWait = 3;
-        static constexpr AbsTime maxTimePerCycle_us = maxCyclesToWait * (referenceClockFrequency / 1'000'000);
+        static constexpr TickType maxTimePerCycle_us = maxCyclesToWait * (referenceClockFrequencyHz / 1'000'000);
         // this is the internal, possibly drifting, MCU time. Only used for timeout.
         const auto whenToTimeout = make_timeout_time_us(maxTimePerCycle_us);
 
@@ -148,7 +139,7 @@ public:
 
         if (counterLow.has_value())
         {
-            return *counterLow | (static_cast<AbsTime>(counterHigh) << (sizeof(PioRegisterWidth) * 8));
+            return *counterLow | (static_cast<TickType>(counterHigh) << (sizeof(PioRegisterWidth) * 8));
         }
 
         if constexpr (debug)
@@ -159,16 +150,16 @@ public:
         return std::nullopt;
     }
 
-    std::optional<AbsTime>
+    std::optional<TickType>
     getTimeSinceReferenceStable_us() const
     {
-        static constexpr AbsTime us_per_s = 1'000'000;
-        static constexpr AbsTime frequency_Mhz = referenceClockFrequency / us_per_s;
-        static constexpr AbsTime us_per_tick = us_per_s / referenceClockFrequency;
+        static constexpr TickType us_per_s = 1'000'000;
+        static constexpr TickType frequency_Mhz = referenceClockFrequencyHz / us_per_s;
+        static constexpr TickType us_per_tick = us_per_s / referenceClockFrequencyHz;
         // Frequency is >= 1 Mhz, and we can divide without loss.
-        static constexpr bool canDivideWithoutLoss = frequency_Mhz * us_per_s == referenceClockFrequency;
+        static constexpr bool canDivideWithoutLoss = frequency_Mhz * us_per_s == referenceClockFrequencyHz;
         // Frequency is < 1Mhz, and we can multiply without loss.
-        static constexpr bool canMultiplyWithoutLoss = us_per_tick * referenceClockFrequency == us_per_s;
+        static constexpr bool canMultiplyWithoutLoss = us_per_tick * referenceClockFrequencyHz == us_per_s;
 
         const auto now_ticks = getCurrentReferenceTicks();
         if (!now_ticks)
@@ -189,7 +180,6 @@ public:
             static_assert (canDivideWithoutLoss || canMultiplyWithoutLoss,
                             "ReferenceClock not divisible by microseconds without loss");
         }
-
     }
 };
 

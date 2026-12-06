@@ -60,7 +60,8 @@ target_link_libraries(stimmgabeluhr
         pico_stdlib
         pico_mcp23017
         hardware_pio
-        hardware_dma
+        hardware_adc
+        #hardware_dma
         hardware_irq
         hardware_rtc
         hardware_i2c

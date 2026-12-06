@@ -1,3 +1,4 @@
+#include <hardware/timer.h>
 #include <include/config.hpp>
 #include <lib/bme280.hpp>
 #include <lib/led.hpp>
@@ -8,9 +9,10 @@
 #include "display.hpp"
 #include "csvlogger.hpp"
 #include "absolute_time.hpp"
-#include "reference_tick.hpp"
 #include "command.hpp"
 #include "fork_measurement.hpp"
+#include "clock_internal.hpp"
+#include "clock_external.hpp"
 
 #include "tests.hpp"
 
@@ -25,7 +27,8 @@
 
 
 using namespace std::literals;
-
+using namespace forg; // fuggg
+using namespace clocksource;
 
 // TODO: Environment sample class
 
@@ -41,7 +44,7 @@ env_sample_callback(repeating_timer_t *rt);
 // --------------
 
 using TheFork = Fork<
-    Parameters{
+    Parameters {
         .sensePin = config::forkWatchPin,
         .drivePin = config::forkWatchPin,
         .expectedFrequencyHz = config::expectedOscFreq,
@@ -53,11 +56,8 @@ using TheFork = Fork<
 // watches serial input for set-time commands.
 // Might also do the display sometime, perhaps.
 
-// TODO: Move somewhere else!!
 using ExternalReferenceClock = clocksource::External<config::referenceClockPin,
                                                      config::referenceClockFrequency>;
-// Especially that.
-ExternalReferenceClock* externalReferenceClock = nullptr;
 
 int
 main()
@@ -77,7 +77,6 @@ main()
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
     ExternalReferenceClock externalClockSource{config::referenceClockDiffPin};   // init only now. It uses PIO.
-    externalReferenceClock = &externalClockSource;  // register for interrupt
     // This will block forever
     // externalSourceTest(externalClockSource, display);
 
@@ -107,7 +106,7 @@ main()
         display.showError("Failed to add enviroment sampling timer");
     }
 
-    TheFork::setup();
+    TheFork forkFeedback{};
 
     // -- init done --
 
@@ -130,7 +129,7 @@ main()
     while(true)
     {
         // Get new fork osc count from counter ITR
-        const auto maybeForkMeasurement = TheFork::getNewMeasurement();
+        const auto maybeForkMeasurement = forkFeedback.getNewMeasurement();
         if (not maybeForkMeasurement)
         {
             // There is no new oscCount to get, currently.
@@ -141,7 +140,6 @@ main()
             {
                 display.showError("NoSignal");
                 status.noSignal();
-                TheFork::jump_start(500);
             }
 
             // --------------------------------------------------------------
@@ -170,9 +168,10 @@ main()
         }
 
         const Measurement& forkMeasurement = *maybeForkMeasurement;
+        const auto maybeExternalReference = externalClockSource.getTimeSinceReferenceStable_us();
 
         // Set status "default", will be overwritten later if something errored
-        status.expectedFrequency(forkMeasurement.externalReference.has_value());
+        status.expectedFrequency(maybeExternalReference.has_value());
 
 
         if (shouldSampleEnvironment)
@@ -206,19 +205,18 @@ main()
 
         // Handling sanity of measured values
         // This is based on internal reference, because precision is not important
-        if (forkMeasurement.internalReference > config::expectedMaxCycleTime)
+        if (forkMeasurement.frequencyHz > (config::expectedOscFreq + config::expectedDeviation))
         {
             display.showError("fTooLow");
             status.tooLowFrequency();
+            printf("Fork frequency too low: %luHz\n", forkMeasurement.frequencyHz);
             continue;
         }
-        else if (forkMeasurement.internalReference < config::expectedMinCycleTime)
+        else if (forkMeasurement.frequencyHz < (config::expectedOscFreq - config::expectedDeviation))
         {
             display.showError("fTooHigh");
             status.tooHighFrequency();
-            printf("Fork frequency too high: %lu counts for %u cycles\n",
-                    forkMeasurement.internalReference,
-                config::periodsPerMeasurement);
+            printf("Fork frequency too high: %luHz\n", forkMeasurement.frequencyHz);
             continue;
         }
         else if (!lastEnvironmentSample)
@@ -242,7 +240,7 @@ main()
             time.increaseDelta_us(delta);
             const DiffTime currentDriftSinceBoot_us =
                 externalClockSource.getTimeSinceReferenceStable_us()
-                        .value_or(clocksource::Internal::getTimeSinceReferenceStable_us())
+                        .value_or(time_us_64())
                         - time.getElapsedTimeSinceBoot_us();
             // -----------------------------------
 
@@ -277,8 +275,9 @@ main()
             // ------------------------------------
 
             // ----- emit measurements to log -----
-            logger.addDataPoint(forkMeasurement.internalReference,
-                                forkMeasurement.externalReference,
+            // TODO: Update logger to contain the new interesting values
+            logger.addDataPoint(forkMeasurement.numCycles,
+                                maybeExternalReference,
                                 delta,
                                 time.getElapsedTimeSinceBoot_us(),
                                 timeEstimator.getEstimatedForkTemperature(),

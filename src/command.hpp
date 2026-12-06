@@ -1,7 +1,6 @@
 #pragma once
 
 #include "absolute_time.hpp"
-#include "reference_tick.hpp"
 #include "display.hpp"    // a little bit ugly from SW design perspective
 
 #include <string_view>
@@ -27,19 +26,18 @@ class TimeParser
         return std::nullopt;
     }
 
-    static constexpr std::expected<AbsTime, std::string_view>
+    static constexpr std::expected<uint64_t, std::string_view>
     stringToInt(const std::string_view& input)
     {
         if (input.size() == 0)  // sanity check if there is any data in the Slice
         {
             return std::unexpected("empty parse string");
         }
-        AbsTime result = 0;
+        uint64_t result = 0;
 
         // This constant defines the maximal value that can still be multiplied with 'base' and
-        // contained in the <AbsTime>-Range.
-        constexpr AbsTime maxSafeMultiplicationValue = std::numeric_limits<AbsTime>::max() / 10;
-        constexpr bool hasAbsTimeNegativeValues = std::numeric_limits<AbsTime>::min() < 0;
+        // contained in the <uint64_t>-Range.
+        constexpr uint64_t maxSafeMultiplicationValue = std::numeric_limits<uint64_t>::max() / 10;
 
         // check for negative input
         if (input[0] == '-')
@@ -87,7 +85,7 @@ public:
     {
     }
 
-    // returns an error explanation
+    // returns "maybe" an error explanation
     constexpr
     std::optional<std::string_view>
     consume_character_ms(const char& chr)
@@ -105,7 +103,7 @@ public:
             mWritePointer = 0;
             return "Too many characters";
         }
-        return std::nullopt;
+        return {};
     }
 
     constexpr
@@ -250,7 +248,9 @@ public:
                     maybeDisplay->get().showInfo("Set Time", {.end_wait_us = 200'000});
                 }
 
-                timeManager.setAbsoluteTime_ms(*maybeParsedTime_ms, clocksource::Internal::getTimeSinceReferenceStable_us());
+                // Was clocksource::Internal::getTimeSinceReferenceStable_us()
+                // TODO: Decide whether to use abstraction again? Perhaps interface to std::duration?
+                timeManager.setAbsoluteTime_ms(*maybeParsedTime_ms, time_us_64());
             }
             else
             {
@@ -272,13 +272,13 @@ public:
         switch (mState)
         {
         case ParseState::timestamp:
-            if (const auto maybeFailReason = mTimeParser.consume_character_ms(chr))
+            if (const auto maybeParseError = mTimeParser.consume_character_ms(chr))
             {
                 reset();
                 return string("Could not consume time character '%c (%X)': %.*s\r\n",
                         chr, chr,
-                        maybeFailReason->size(),
-                        maybeFailReason->data());
+                        maybeParseError->size(),
+                        maybeParseError->data());
             }
             break;
         case ParseState::timezone:
