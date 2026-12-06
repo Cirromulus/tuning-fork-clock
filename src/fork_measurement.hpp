@@ -8,6 +8,8 @@
 #include <hardware/gpio.h>
 #include <pico/util/queue.h>
 
+#include <optional>
+
 struct Parameters
 {
     // TODO: Make sure this is an ADC port
@@ -56,6 +58,7 @@ public:
         setup_gpio(true);
     }
 
+
     static void
     jump_start(uint16_t duration_ms)
     {
@@ -84,6 +87,19 @@ public:
         // todo: Setup whatever it was before instead!
         setup_gpio(true);
     }
+
+    std::optional<Measurement>
+    static getNewMeasurement()
+    {
+        Measurement forkMeasurement;
+        if (queue_try_remove(&Fork::period_fifo, &forkMeasurement))
+        {
+            return forkMeasurement;
+        }
+        return std::nullopt;
+    }
+
+private:
 
     static void
     setup_gpio(bool enable = true)
@@ -155,3 +171,6 @@ public:
     // ugh, globals
     static queue_t period_fifo;
 };
+
+template<Parameters params>
+inline queue_t Fork<params>::period_fifo;

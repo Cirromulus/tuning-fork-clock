@@ -125,8 +125,8 @@ main()
     while(true)
     {
         // Get new fork osc count from counter ITR
-        Measurement forkMeasurement;
-        if (!queue_try_remove(&TheFork::period_fifo, &forkMeasurement))
+        const auto maybeForkMeasurement = TheFork::getNewMeasurement();
+        if (not maybeForkMeasurement)
         {
             // There is no new oscCount to get, currently.
 
@@ -163,6 +163,8 @@ main()
             // We got a sample
             lastValidForkSampleTime = get_absolute_time();
         }
+
+        const Measurement& forkMeasurement = *maybeForkMeasurement;
 
         // Set status "default", will be overwritten later if something errorred
         status.expectedFrequency(forkMeasurement.externalReference.has_value());
