@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clock_internal.hpp"
 
 #include <lib/pll/pll.hpp>
 
@@ -8,7 +9,7 @@
 
 #include <optional>
 
-// namespace "fork" not possible because of function `fork(..)`
+// namespace "fork" not possible because of function `fork(..)` lol
 namespace forg
 {
 
@@ -30,7 +31,7 @@ gpioToAdcOffs(uint gpio)
     return gpio - ADC_BASE_PIN;
 }
 
-}
+} // namespace detail
 
 struct Parameters
 {
@@ -39,44 +40,38 @@ struct Parameters
     // This may be a normal binary GPIO
     unsigned drivePin;
 
-    double expectedFrequencyHz;
-
-    double maxExpectedDeviationHz;
+    pll::Parameters pllParams;
 
     // At which frequency the PLL should try to measure the input signal
+    // FIXME: Not yet used.
     double targetSamplingFrequencyHz;
-
-    pll::Parameters pllParameters;
-
-    // DC Removal High-Pass
-    double cutoffFrequencyHighpassHz;
-
-    // Normalizer
-    double maxGainNormalizer;
-    double rmsFilterCutoffHz;
-    double gainFilterCutoffHz;
 };
-
-using Measurement = pll::Signal;
 
 template<Parameters params>
 class Fork
 {
-
+    using ThePll = PLL<InternalOscClock, params.pllParams>;
 public:
-    Fork()
+    Fork() : mPll{mClock}
     {
         setup_gpio();
     }
 
-    std::optional<Measurement>
-    getNewMeasurement()
+    constexpr
+    pll::Signal
+    getSignal()
     {
-        return std::nullopt;
+        return mPll.get();
+    }
+
+    constexpr
+    ThePll::State const&
+    update()
+    {
+        return mPll.update(adc_read());
     }
 
 private:
-
     static void
     setup_gpio()
     {
@@ -95,7 +90,8 @@ private:
         gpio_set_function(params.sensePin, GPIO_FUNC_SIO);
     }
 
-
+    InternalOscClock mClock;
+    ThePll mPll;
 };
 
 } // namespace forg

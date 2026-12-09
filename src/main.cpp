@@ -14,6 +14,7 @@
 #include "clock_internal.hpp"
 #include "clock_external.hpp"
 
+#include "lib/pll/pll.hpp"
 #include "tests.hpp"
 
 #include <pico/stdlib.h>
@@ -44,11 +45,31 @@ env_sample_callback(repeating_timer_t *rt);
 // --------------
 
 using TheFork = Fork<
-    Parameters {
+    Parameters
+    {
         .sensePin = config::forkWatchPin,
         .drivePin = config::forkWatchPin,
-        .expectedFrequencyHz = config::expectedOscFreq,
-        .maxExpectedDeviationHz = config::expectedDeviation
+        .pllParams = pll::Parameters
+        {
+            .centerFrequencyHz =config::expectedOscFreq,
+            .loopBandwidthHz = 1.0,
+            .loopBandwidthIfLockedHz = .25,
+            .gain = 0.2,
+            .gainIfLocked = 0.15,
+            .maxFrequencyDeviationHz = config::expectedDeviation,
+
+            .phaseDetectorCutoffHz = 5,
+            .phaseDetectorCutoffIfLockedHz = 2,
+            .lockFilterCutoffHz = .5,
+            .lockedAtValue = 0.1,
+
+            .cutoffFrequencyHighpassHz = 120,
+            .maxGainNormalizer = 16,
+            .rmsFilterCutoffHz = .5,
+            .gainFilterCutoffHz = .25,
+        },
+        // unused currently
+        .targetSamplingFrequencyHz = 1
     }
 >;
 
@@ -128,11 +149,13 @@ main()
     // main bigloop: get samples, estimate, print.
     while(true)
     {
-        // Get new fork osc count from counter ITR
-        const auto maybeForkMeasurement = forkFeedback.getNewMeasurement();
-        if (not maybeForkMeasurement)
+        // TODO: `update` from separate thread, and especially setting the Output in a separate thread!
+        const auto& pllState = forkFeedback.update();
+        const auto forkMeasurement = forkFeedback.getSignal();
+
+        if (not pllState.isLocked())
         {
-            // There is no new oscCount to get, currently.
+            // FIXME: This logic is not yet correct
 
             // --- check whether there was nothing for too long
             const auto diff = absolute_time_diff_us(lastValidForkSampleTime, get_absolute_time());
@@ -167,7 +190,6 @@ main()
             lastValidForkSampleTime = get_absolute_time();
         }
 
-        const Measurement& forkMeasurement = *maybeForkMeasurement;
         const auto maybeExternalReference = externalClockSource.getTimeSinceReferenceStable_us();
 
         // Set status "default", will be overwritten later if something errored
@@ -236,6 +258,8 @@ main()
             // Now: Estimate! and print.
 
             // ------ The Interesting Thing ------
+            // FIXME: Previously the fact that we have something meant we advanced "numSamples" into the future.
+            // Now we should either limit by checking forkMeasurement, or add the actual numCycles to this measurement function call!
             const double delta = timeEstimator.consumeNextMeasurement(lastEnvironmentSample->temperature_centidegree);
             time.increaseDelta_us(delta);
             const DiffTime currentDriftSinceBoot_us =
