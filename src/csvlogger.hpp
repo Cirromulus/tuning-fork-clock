@@ -3,12 +3,13 @@
 // For EnvironmentMeasurement.
 // This include is not well for separation of concerns
 #include <lib/bme280.hpp>
-#include <include/config.hpp>   // for OscCount, which is also weird to include
 #include "serial.hpp"
 
 #include <pico/stdlib.h>
+// #include <chrono>
 #include <cstdio>
-#include <stddef.h>
+#include <cstddef>
+
 
 // what to print.
 struct LoggerConfig
@@ -33,9 +34,10 @@ public:
     {
     }
 
-    void addDataPoint(const OscCount& period_counts,    // unit is "reference counts"
+    void addDataPoint(const double fork_periods,
+                      const uint32_t& periodInternal_microseconds,
                       const std::optional<OscCount> periodExternal_counts,
-                      const OscCount& estimatedPeriod,
+                      const uint32_t& estimatedPeriodInternal_counts,
                       const uint64_t& estimatedTime_us,
                       const double& estimatedForkTemp_deg,
                       const int64_t& estimatedDrift_us,
@@ -44,7 +46,8 @@ public:
         // I would like to make that more generic. Enum -> Type & member translation with templates?
         if (mConfig.period)
         {
-            mSerial.print("%lu", period_counts);
+            mSerial.print("%lu", fork_periods);
+            mSerial.print("%lu", periodInternal_microseconds);
         }
         if (mConfig.periodExternal)
         {
@@ -59,13 +62,14 @@ public:
         }
         if (mConfig.estimations)
         {
-            mSerial.print(",%lu,%llu,%f", estimatedPeriod, estimatedTime_us, estimatedForkTemp_deg);
+            mSerial.print(",%lu,%llu,%f", estimatedPeriodInternal_counts, estimatedTime_us, estimatedForkTemp_deg);
         }
         if (mConfig.humanReadables)
         {
-            static constexpr double referenceCountsPerSecond = config::referenceClockFrequency * config::periodsPerMeasurement;
+            const double fork_per_internal = fork_periods / periodInternal_microseconds;
+            constexpr double internal_osc_frequency = 1'000'000;    // FIXME: Remove hardcoded value 
             mSerial.print(",%f,%ld,%lu,%lu",
-                    static_cast<double>(referenceCountsPerSecond / period_counts),
+                    fork_per_internal * internal_osc_frequency,
                     bmeData.getTemperatureDegree(),
                     bmeData.getPressurePa(),
                     bmeData.getHumidityPercentRH());
@@ -89,14 +93,17 @@ private:
     emitHeader() const
     {
         if (mConfig.period)
-            mSerial.print ("Period duration (internal) [us / %lu]", config::periodsPerMeasurement);
+        {
+            mSerial.print ("Fork Periods [count]");
+            mSerial.print ("Internal Osc Periods [count]");
+        }
         if (mConfig.periodExternal)
-            mSerial.print ("Period duration (external) [us / %lu]", config::periodsPerMeasurement);
+            mSerial.print ("External Osc Periods [count]");
         if (mConfig.bmeData)
             mSerial.print (", Temperature [0.01 DegC], Pressure [2^(-8) Pa], Humidity [2^(-10) %RH]");
         if (mConfig.estimations)
         {
-            mSerial.print (", Estimated Period duration [us / %lu]", config::periodsPerMeasurement);
+            mSerial.print (", Estimated Fork duration [fork_counts / internal_osc_counts]");
             mSerial.print (", Estimated elapsed time [us]"
                     ", Current Fork Temperature Estimation [0.01 DegC]"
                     ", Current Period Estimation [us]");

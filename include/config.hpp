@@ -8,6 +8,7 @@
 #include <inttypes.h>
 #include <limits>
 #include <array>
+#include <chrono>
 
 // wrap every 1 hour if measuring microseconds.
 // We don't expect that slow osc cycles.
@@ -48,32 +49,13 @@ static constexpr I2cConfig mcp {.sda = 4, .scl = 5, .i2c_inst = i2c0};
 static const UartConfig settimePort {.rx = 13, .tx = 12, .uart_inst = uart0};
 static const UartConfig logPort = settimePort;  // Currently (or forever) we only have one outside port
 
+// the external reference
 static constexpr AbsTime referenceClockFrequency = 1'000'000;  // counts per second
 
-// should be big enough for allowing I2C measuring traffic.
-// This is translatable via `fifoSize * periodsPerMeasurement / expectedOscFreq`
-// = number of seconds until fifo is full
-static constexpr size_t fifoSize = 16;
+static constexpr double expectedForkFreq = 440;
+static constexpr double expectedDeviation = expectedForkFreq * .10;
 
-
-static constexpr double expectedOscFreq = 440;
-static constexpr double expectedDeviation = expectedOscFreq * .10;
-
-static constexpr size_t periodsPerMeasurement = expectedOscFreq;
-
-// Count resolution is currently 1 us
-static constexpr
-OscCount
-toMicroseconds(double frequency)
-{
-    // us resolution
-    return (1 / frequency) * referenceClockFrequency;
-}
-
-static constexpr OscCount expectedMinCycleTime {periodsPerMeasurement * toMicroseconds(expectedOscFreq + expectedDeviation)};
-static constexpr OscCount expectedMaxCycleTime {periodsPerMeasurement * toMicroseconds(expectedOscFreq - expectedDeviation)};
-
-static_assert(std::numeric_limits<OscCount>::max() > expectedMaxCycleTime);
+static constexpr std::chrono::duration updateEstimationEvery = std::chrono::seconds(1);
 
 /*
  * The last run of ./analysis/estimate.py:

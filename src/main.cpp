@@ -1,6 +1,3 @@
-#include <cstddef>
-#include <hardware/timer.h>
-#include <pico/multicore.h>
 #include <include/config.hpp>
 #include <lib/led.hpp>
 #include <mcp23017.h>
@@ -12,20 +9,19 @@
 #include "csvlogger.hpp"
 #include "absolute_time.hpp"
 #include "command.hpp"
-#include "fork_measurement.hpp"
+#include "fork_feedback.hpp"
 #include "clock_internal.hpp"
 #include "clock_external.hpp"
+#include "soft_schedule.hpp"
 
-#include "lib/pll/pll.hpp"
 #include "tests.hpp"
 
 #include <pico/stdlib.h>
+#include <pico/multicore.h>
 
-
-// #include <pico/multicore.h>
-
+#include <cstddef>
 #include <stdio.h>
-#include <cinttypes>   // uhg, oldschool
+#include <cinttypes>
 #include <array>
 
 using namespace std::literals;
@@ -33,14 +29,15 @@ using namespace forg; // fuggg
 using namespace clocksource;
 
 
-using TheFork = Fork<
+using TheFork = ForkFeedback<
+    InternalOscClock,
     Parameters
     {
         .sensePin = config::forkWatchPin,
         .drivePin = config::forkWatchPin,
         .pllParams = pll::Parameters
         {
-            .centerFrequencyHz =config::expectedOscFreq,
+            .centerFrequencyHz =config::expectedForkFreq,
             .loopBandwidthHz = 1.0,
             .loopBandwidthIfLockedHz = .25,
             .gain = 0.2,
@@ -70,17 +67,87 @@ using ExternalReferenceClock = clocksource::External<config::referenceClockPin,
                                                      config::referenceClockFrequency>;
 
 
-// ----------------
-// C function pointer for object oriented function call wrapper
-static TheFork* globalForkForC = nullptr;
-static void forkFeedbackFunction()
+
+// TODO: Move?
+template <typename Fork, typename ClockSource>
+class ForkMeasurement
 {
-    if (globalForkForC != nullptr)
+    // Uff! Es kann nur einen geben!
+    static Fork* globalForkForC;
+
+    // C function pointer for object oriented function call wrapper
+    static void
+    forkFeedbackFunction()
     {
-        globalForkForC->driveFeedback();
+        // FIXME: Do we want to have these checks in place?
+        // Should only happen on boot
+        if (globalForkForC != nullptr)
+        {
+            globalForkForC->driveFeedback();
+        }
     }
-}
-// ----------------
+
+public:
+    struct Measurement
+    {
+        uint32_t fork_counts_delta;
+        typename ClockSource::duration internalDeltaT;
+        bool isLocked;
+
+        // obviously only precise against internal clock
+        constexpr
+        double
+        getFrequency_Hz() const
+        {
+            const auto deltaT_s = std::chrono::duration<double>(internalDeltaT).count();
+            return fork_counts_delta / deltaT_s;
+        }
+    };
+
+    ForkMeasurement(ClockSource const& clock,
+                    typename ClockSource::duration const& updateEvery) :
+        mForkFeedback(clock),
+        mUpdateSchedule(clock, updateEvery)
+    {
+        globalForkForC = &mForkFeedback;
+    }
+
+    void
+    startFeedback()
+    {
+        multicore_launch_core1(forkFeedbackFunction);
+    }
+
+    std::optional<Measurement>
+    maybeGetNextPeriod()
+    {
+        if (not mUpdateSchedule.shouldTrigger())
+        {
+            return {};
+        }
+        const auto signal = mForkFeedback.getSignal();
+        const auto timeSinceLastMeasurement = mUpdateSchedule.timeSinceTrigger();
+        mUpdateSchedule.scheduleNext();
+
+        const uint32_t cyclesSinceLastMeasurement = signal.numCycles - mLastForkCycles;
+        mLastForkCycles = signal.numCycles;
+
+        return Measurement{
+            .fork_counts_delta = cyclesSinceLastMeasurement,
+            .internalDeltaT = timeSinceLastMeasurement,
+            .isLocked = mForkFeedback.isLocked()
+        };
+    }
+
+private:
+    uint32_t mLastForkCycles{0};
+
+    Fork mForkFeedback;
+    SoftSchedule<ClockSource> mUpdateSchedule{};
+};
+
+template <typename Fork, typename ClockSource>
+Fork* ForkMeasurement<Fork, ClockSource>::globalForkForC = nullptr;
                                                      
 int
 main()
@@ -118,9 +185,7 @@ main()
     AbsoluteTimeManager time{};
     CommandParser commandParser{time, display};
     
-    TheFork forkFeedback{};
-    globalForkForC = &forkFeedback;
-    multicore_launch_core1(forkFeedbackFunction);
+    ForkMeasurement<TheFork, InternalOscClock> forkMeasurement{internalClockSource, config::updateEstimationEvery};
 
     Estimator timeEstimator{
         PolynomCalc{config::temperatureCalibrationPolynom},
@@ -128,22 +193,30 @@ main()
         Damper{config::dampFactor}
     };
 
+    // ----- init
+
+    forkMeasurement.startFeedback();
+
     // Blocks for as long as the sensor is not ready.
     environment.initBlocking();
 
     // -- init done --
     display.showInfo("InitDone");
 
-    static constexpr size_t printHeaderEveryNLines = 60 * (config::periodsPerMeasurement / config::expectedOscFreq);
-
 
     // main bigloop: get samples, estimate, print.
     while(true)
     {
-        // This could have some serious Nebenläufigkeit problems.
-        const auto forkMeasurement = forkFeedback.getSignal();
+        const auto maybeNewForkMeasurement = forkMeasurement.maybeGetNextPeriod();
+        if (not maybeNewForkMeasurement)
+        {
+            // we have time to spare. Do something!
+            // commandParser.consumeCharacter(const char &chr);
+            continue;
+        }
+        const auto& newForkMeasurement = *maybeNewForkMeasurement;
 
-        if (not forkFeedback.isLocked())
+        if (not newForkMeasurement.isLocked)
         {
             display.showError("No Lock");
             status.noSignal();
@@ -151,20 +224,22 @@ main()
         
         // Handling sanity of measured values
         // This is based on internal reference, because precision is not important
-        if (forkMeasurement.frequencyHz > (config::expectedOscFreq + config::expectedDeviation))
+        if (newForkMeasurement.getFrequency_Hz() > (config::expectedForkFreq + config::expectedDeviation))
         {
             display.showError("fTooLow");
             status.tooLowFrequency();
-            printf("Fork frequency too low: %luHz\n", forkMeasurement.frequencyHz);
+            printf("Fork frequency too low: %luHz\n", newForkMeasurement.getFrequency_Hz());
             continue;
         }
-        else if (forkMeasurement.frequencyHz < (config::expectedOscFreq - config::expectedDeviation))
+        else if (newForkMeasurement.getFrequency_Hz() < (config::expectedForkFreq - config::expectedDeviation))
         {
             display.showError("fTooHigh");
             status.tooHighFrequency();
-            printf("Fork frequency too high: %luHz\n", forkMeasurement.frequencyHz);
+            printf("Fork frequency too high: %luHz\n", newForkMeasurement.getFrequency_Hz());
             continue;
         }
+
+        // ----
         
         const auto maybeExternalReference = externalClockSource.getTimeSinceReferenceStable_us();
         // Set status "default", will be overwritten later if something errored
@@ -213,7 +288,9 @@ main()
 
             // ----- emit measurements to log -----
             // TODO: Update logger to contain the new interesting values
-            logger.addDataPoint(forkMeasurement.numCycles,
+            logger.addDataPoint(newForkMeasurement.fork_counts_delta,
+                                // Hmm, somehow pass more globally / explicitly the native resolution of this counter.
+                                std::chrono::duration<uint32_t, std::micro>(newForkMeasurement.internalDeltaT).count(),
                                 maybeExternalReference,
                                 delta,
                                 time.getElapsedTimeSinceBoot_us(),
@@ -222,6 +299,7 @@ main()
                                 envMeasurement);
             // ------------------------------------
         }
+
     }
 
     return 0;

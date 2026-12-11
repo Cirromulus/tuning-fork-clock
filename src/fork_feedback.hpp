@@ -6,6 +6,7 @@
 
 #include <hardware/gpio.h>
 #include <hardware/adc.h>
+#include <pico/multicore.h>
 
 #include <optional>
 #include <cmath>
@@ -66,12 +67,13 @@ struct Parameters
 };
 
 
-template<Parameters params>
-class Fork
+template<typename ClockSource, Parameters params>
+class ForkFeedback
 {
-    using ThePll = PLL<InternalOscClock, params.pllParams>;
+    using ThePll = PLL<ClockSource, params.pllParams>;
+
 public:
-    Fork() : mPll{mClock}
+    ForkFeedback(ClockSource const& clock) : mPll{clock}
     {
         setup_gpio();
     }
@@ -120,7 +122,6 @@ private:
         gpio_set_dir(params.drivePin, GPIO_OUT);
     }
 
-    InternalOscClock mClock;
     ThePll mPll;
     FeedbackTiming<params.threshold, params.phaseOffset> mFeedback;
 
