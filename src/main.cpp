@@ -210,8 +210,22 @@ main()
         const auto maybeNewForkMeasurement = forkMeasurement.maybeGetNextPeriod();
         if (not maybeNewForkMeasurement)
         {
-            // we have time to spare. Do something!
-            // commandParser.consumeCharacter(const char &chr);
+            // --------------------------------------------------------------
+            // we have time to spare!
+            // now and here would be time to do something
+            if (uart_is_readable(commandPort))
+            {
+                // FIXME: Find out why spurious MSBit is set on every fourth char.
+                // Perhaps unintentional FIFO flag?
+                const uint8_t c = uart_getc(commandPort) & 0x7F;
+                const auto maybeFeedback = commandParser.consumeCharacter(c);
+                if (maybeFeedback)
+                {
+                    uart_puts(commandPort, *maybeFeedback);
+                }
+            }
+            // --------------------------------------------------------------
+
             continue;
         }
         const auto& newForkMeasurement = *maybeNewForkMeasurement;
