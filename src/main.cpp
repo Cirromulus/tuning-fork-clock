@@ -1,10 +1,12 @@
+#include <cstddef>
 #include <hardware/timer.h>
+#include <pico/multicore.h>
 #include <include/config.hpp>
-#include <lib/bme280.hpp>
 #include <lib/led.hpp>
 #include <mcp23017.h>
 
 #include "estimator.hpp"
+#include "environment.hpp"
 #include "ddf.hpp"
 #include "display.hpp"
 #include "csvlogger.hpp"
@@ -26,23 +28,10 @@
 #include <cinttypes>   // uhg, oldschool
 #include <array>
 
-
 using namespace std::literals;
 using namespace forg; // fuggg
 using namespace clocksource;
 
-// TODO: Environment sample class
-
-// will be set to true by environment sample timer
-static volatile bool shouldSampleEnvironment = false;
-repeating_timer_t environment_sample_timer;
-
-// Timer for enviroment sampling (i.e. Temp)
-bool
-env_sample_callback(repeating_timer_t *rt);
-
-
-// --------------
 
 using TheFork = Fork<
     Parameters
@@ -68,8 +57,8 @@ using TheFork = Fork<
             .rmsFilterCutoffHz = .5,
             .gainFilterCutoffHz = .25,
         },
-        // unused currently
-        .targetSamplingFrequencyHz = 1
+        .threshold = .1,
+        .phaseOffset = 0
     }
 >;
 
@@ -80,6 +69,19 @@ using TheFork = Fork<
 using ExternalReferenceClock = clocksource::External<config::referenceClockPin,
                                                      config::referenceClockFrequency>;
 
+
+// ----------------
+// C function pointer for object oriented function call wrapper
+static TheFork* globalForkForC = nullptr;
+static void forkFeedbackFunction()
+{
+    if (globalForkForC != nullptr)
+    {
+        globalForkForC->driveFeedback();
+    }
+}
+// ----------------
+                                                     
 int
 main()
 {
@@ -97,11 +99,13 @@ main()
     ClockDisplay display{expander, displayPinSetup};
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
+    InternalOscClock internalClockSource{};
+
     ExternalReferenceClock externalClockSource{config::referenceClockDiffPin};   // init only now. It uses PIO.
     // This will block forever
     // externalSourceTest(externalClockSource, display);
 
-    BME280 bme{setupTempI2c()};
+    enviroment::SampleManager environment{internalClockSource, status, display, 1min};
     // this will block forever
     // bmeTest(bme);
 
@@ -113,30 +117,10 @@ main()
     CSVLogger logger{loggingPort};   // with default config
     AbsoluteTimeManager time{};
     CommandParser commandParser{time, display};
-
-    while (!bme.init())
-    {
-        printf("Could not init BME280.\n");
-        display.showError("Could not init BME280");
-    }
-
-    // negative timeout means exact delay (rather than delay between callbacks)
-    if (!add_repeating_timer_ms(-2000, env_sample_callback, NULL, &environment_sample_timer))
-    {
-        printf("Failed to add enviroment sampling timer\n");
-        display.showError("Failed to add enviroment sampling timer");
-    }
-
+    
     TheFork forkFeedback{};
-
-    // -- init done --
-
-    static constexpr size_t printHeaderEveryNLines = 60 * (config::periodsPerMeasurement / config::expectedOscFreq);
-
-    // Used for temperature sensing
-    std::expected<BME280::EnvironmentMeasurement, std::string_view> lastEnvironmentSample = bme.readEnvironment();
-    // Used for detection of "no fork signal"
-    absolute_time_t lastValidForkSampleTime = get_absolute_time();
+    globalForkForC = &forkFeedback;
+    multicore_launch_core1(forkFeedbackFunction);
 
     Estimator timeEstimator{
         PolynomCalc{config::temperatureCalibrationPolynom},
@@ -144,87 +128,27 @@ main()
         Damper{config::dampFactor}
     };
 
+    // Blocks for as long as the sensor is not ready.
+    environment.initBlocking();
+
+    // -- init done --
     display.showInfo("InitDone");
+
+    static constexpr size_t printHeaderEveryNLines = 60 * (config::periodsPerMeasurement / config::expectedOscFreq);
+
 
     // main bigloop: get samples, estimate, print.
     while(true)
     {
-        // TODO: `update` from separate thread, and especially setting the Output in a separate thread!
-        const auto& pllState = forkFeedback.update();
+        // This could have some serious Nebenläufigkeit problems.
         const auto forkMeasurement = forkFeedback.getSignal();
 
-        if (not pllState.isLocked())
+        if (not forkFeedback.isLocked())
         {
-            // FIXME: This logic is not yet correct
-
-            // --- check whether there was nothing for too long
-            const auto diff = absolute_time_diff_us(lastValidForkSampleTime, get_absolute_time());
-            if (diff > config::expectedMaxCycleTime)
-            {
-                display.showError("NoSignal");
-                status.noSignal();
-            }
-
-            // --------------------------------------------------------------
-            // No new Measurement, but not timed out either.
-            // we have time to spare!
-            // now and here would be time to do something
-
-            if (uart_is_readable(commandPort))
-            {
-                // FIXME: Find out why spurious MSBit is set on every fourth char.
-                // Perhaps unintentional FIFO flag?
-                const uint8_t c = uart_getc(commandPort) & 0x7F;
-                const auto maybeFeedback = commandParser.consumeCharacter(c);
-                if (maybeFeedback)
-                {
-                    uart_puts(commandPort, *maybeFeedback);
-                }
-            }
-            // --------------------------------------------------------------
-            continue;
+            display.showError("No Lock");
+            status.noSignal();
         }
-        else
-        {
-            // We got a sample
-            lastValidForkSampleTime = get_absolute_time();
-        }
-
-        const auto maybeExternalReference = externalClockSource.getTimeSinceReferenceStable_us();
-
-        // Set status "default", will be overwritten later if something errored
-        status.expectedFrequency(maybeExternalReference.has_value());
-
-
-        if (shouldSampleEnvironment)
-        {
-            // somewhen the timer fired
-            const auto maybeCurrentEnv = bme.readEnvironment();
-            if (maybeCurrentEnv)
-            {
-                lastEnvironmentSample = maybeCurrentEnv;
-                shouldSampleEnvironment = false;
-            }
-            else
-            {
-                // FIXME: Sometimes, when I2C transmission somehow failed,
-                // This is repeatedly shown.
-                printf("Temp: %.*s\n",
-                    static_cast<int>(maybeCurrentEnv.error().length()),
-                    maybeCurrentEnv.error().data());
-                display.showError("Err Temp");
-                display.showError(maybeCurrentEnv.error());
-                status.invalidTempReading();
-                // (only) on timeout, we expect a stuck I2C bus, but we'll do it always.
-                recoverTempI2c();
-                printf("Tried to recover I2c bus.\n");
-                // This will re-set the read request.
-                // (only) necessary on "got default value", but we'll do it anyways.
-                bme.init();
-                printf("Inited BME\n");
-            }
-        }
-
+        
         // Handling sanity of measured values
         // This is based on internal reference, because precision is not important
         if (forkMeasurement.frequencyHz > (config::expectedOscFreq + config::expectedDeviation))
@@ -241,26 +165,22 @@ main()
             printf("Fork frequency too high: %luHz\n", forkMeasurement.frequencyHz);
             continue;
         }
-        else if (!lastEnvironmentSample)
-        {
-            // we never had a valid reading
-            status.invalidTempReading();
-            display.showError("No Temp Yet");
-            display.showError(lastEnvironmentSample.error());
-            printf("Temp: %.*s\n",
-                    static_cast<int>(lastEnvironmentSample.error().length()),
-                    lastEnvironmentSample.error().data());
-            continue;
-        }
+        
+        const auto maybeExternalReference = externalClockSource.getTimeSinceReferenceStable_us();
+        // Set status "default", will be overwritten later if something errored
+        status.expectedFrequency(maybeExternalReference.has_value());
 
+        const auto& maybeEnvMeasurement = environment.maybeUpdate();
+        if (maybeEnvMeasurement.has_value())
         {
+            const BME280::EnvironmentMeasurement& envMeasurement = *maybeEnvMeasurement;
             // we effectively skipped all unexpected samples.
             // Now: Estimate! and print.
 
             // ------ The Interesting Thing ------
             // FIXME: Previously the fact that we have something meant we advanced "numSamples" into the future.
             // Now we should either limit by checking forkMeasurement, or add the actual numCycles to this measurement function call!
-            const double delta = timeEstimator.consumeNextMeasurement(lastEnvironmentSample->temperature_centidegree);
+            const double delta = timeEstimator.consumeNextMeasurement(envMeasurement.temperature_centidegree);
             time.increaseDelta_us(delta);
             const DiffTime currentDriftSinceBoot_us =
                 externalClockSource.getTimeSinceReferenceStable_us()
@@ -287,14 +207,7 @@ main()
                 display.setCurrentDrift_us(currentDriftSinceBoot_us);
             }
 
-            if (lastEnvironmentSample)
-            {
-                display.setTemperature_deg(lastEnvironmentSample->getTemperatureDegree());
-            }
-            else
-            {
-                display.setTemperature_deg(std::nullopt);
-            }
+
             display.update();
             // ------------------------------------
 
@@ -306,18 +219,10 @@ main()
                                 time.getElapsedTimeSinceBoot_us(),
                                 timeEstimator.getEstimatedForkTemperature(),
                                 currentDriftSinceBoot_us,
-                                *lastEnvironmentSample);
+                                envMeasurement);
             // ------------------------------------
         }
     }
 
     return 0;
-}
-
-bool
-env_sample_callback(repeating_timer_t*)
-{
-    // as simple as it gets. Is not realtime-critical.
-    shouldSampleEnvironment = true;
-    return true; // keep repeating
 }

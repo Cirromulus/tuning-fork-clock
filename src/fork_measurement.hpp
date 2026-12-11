@@ -8,6 +8,8 @@
 #include <hardware/adc.h>
 
 #include <optional>
+#include <cmath>
+// #include <atomic>
 
 // namespace "fork" not possible because of function `fork(..)` lol
 namespace forg
@@ -33,6 +35,22 @@ gpioToAdcOffs(uint gpio)
 
 } // namespace detail
 
+// This might need to be done in PIO
+/**
+ * /tparam phaseOffset TODO: calculate from percentage area under curve
+ */
+template <double threshold = .1, double phaseOffset = 0>
+struct FeedbackTiming
+{
+    constexpr
+    bool
+    static
+    operator()(double const& inputPhase)
+    {
+        return (-std::cos(inputPhase + phaseOffset)) > threshold;
+    }
+};
+
 struct Parameters
 {
     // ADC Allowable GPIO numbers are 26 to 29 inclusive on RP2040 or RP2350A, 40-48 inclusive on RP2350B
@@ -42,10 +60,11 @@ struct Parameters
 
     pll::Parameters pllParams;
 
-    // At which frequency the PLL should try to measure the input signal
-    // FIXME: Not yet used.
-    double targetSamplingFrequencyHz;
+    // feedback timing
+    double threshold;
+    double phaseOffset;
 };
+
 
 template<Parameters params>
 class Fork
@@ -61,14 +80,22 @@ public:
     pll::Signal
     getSignal()
     {
+        // TODO: Lock against update!
         return mPll.get();
     }
 
-    constexpr
-    ThePll::State const&
-    update()
+    void
+    driveFeedback()
     {
-        return mPll.update(adc_read());
+        mPll.update(adc_read());
+        gpio_put(params.drivePin, mFeedback(mPll.getLast().phase));
+    }
+
+    inline
+    bool
+    isLocked() const
+    {
+        return mIsLocked;
     }
 
 private:
@@ -88,10 +115,18 @@ private:
         gpio_put(params.sensePin, 0);  // probably
         gpio_set_pulls(params.sensePin, false, true);    // "Weak" pulldown
         gpio_set_function(params.sensePin, GPIO_FUNC_SIO);
+
+        gpio_put(params.drivePin, GPIO_OUT);
+        gpio_set_dir(params.drivePin, GPIO_OUT);
     }
 
     InternalOscClock mClock;
     ThePll mPll;
+    FeedbackTiming<params.threshold, params.phaseOffset> mFeedback;
+
+    // TODO: Atomic?
+    bool mIsLocked;
+    
 };
 
 } // namespace forg
