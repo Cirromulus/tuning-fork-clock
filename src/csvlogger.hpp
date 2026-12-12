@@ -4,6 +4,7 @@
 // This include is not well for separation of concerns
 #include <lib/bme280.hpp>
 #include "serial.hpp"
+#include <include/types.hpp>
 
 #include <pico/stdlib.h>
 // #include <chrono>
@@ -27,27 +28,28 @@ struct LoggerConfig
 class CSVLogger
 {
 public:
+    using Period_counts = uint32_t;
+    
     // TODO: Add abstraction layer to uart to not have the dependency here
-
     constexpr CSVLogger(uart_inst_t* output, LoggerConfig const& config = LoggerConfig{})
         : mConfig{config}, mCurrentLine{0}, mSerial{output}
     {
     }
 
     void addDataPoint(const double fork_periods,
-                      const uint32_t& periodInternal_microseconds,
-                      const std::optional<OscCount> periodExternal_counts,
-                      const uint32_t& estimatedPeriodInternal_counts,
-                      const uint64_t& estimatedTime_us,
+                      const Period_counts& periodInternal_counts,
+                      const std::optional<Period_counts> periodExternal_counts,
+                      const Period_counts& estimatedPeriodInternal_counts,
+                      const AbsDuration& estimatedTimeSinceBoot_us,
                       const double& estimatedForkTemp_deg,
-                      const int64_t& estimatedDrift_us,
+                      const DiffDuration& estimatedDrift_us,
                       const BME280::EnvironmentMeasurement& bmeData)
     {
         // I would like to make that more generic. Enum -> Type & member translation with templates?
         if (mConfig.period)
         {
             mSerial.print("%lu", fork_periods);
-            mSerial.print("%lu", periodInternal_microseconds);
+            mSerial.print("%lu", periodInternal_counts);
         }
         if (mConfig.periodExternal)
         {
@@ -62,11 +64,11 @@ public:
         }
         if (mConfig.estimations)
         {
-            mSerial.print(",%lu,%llu,%f", estimatedPeriodInternal_counts, estimatedTime_us, estimatedForkTemp_deg);
+            mSerial.print(",%lu,%llu,%f", estimatedPeriodInternal_counts, estimatedTimeSinceBoot_us, estimatedForkTemp_deg);
         }
         if (mConfig.humanReadables)
         {
-            const double fork_per_internal = fork_periods / periodInternal_microseconds;
+            const double fork_per_internal = fork_periods / periodInternal_counts;
             constexpr double internal_osc_frequency = 1'000'000;    // FIXME: Remove hardcoded value 
             mSerial.print(",%f,%ld,%lu,%lu",
                     fork_per_internal * internal_osc_frequency,

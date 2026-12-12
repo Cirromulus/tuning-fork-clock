@@ -26,6 +26,9 @@ class ClockDisplay
     static constexpr uint8_t dayBrightness = 5;
     static constexpr uint8_t mediumBrightness = 2;
 
+    using AbsTime = uint64_t;
+    using DiffTime = int64_t;
+
 public:
 
     ClockDisplay(Mcp23017& expander, HDSP21XXPins const& pinSetup) :

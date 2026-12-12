@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+
 template <typename ClockSource>
 class SoftSchedule
 {

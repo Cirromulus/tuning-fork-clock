@@ -1,7 +1,5 @@
 #pragma once
 
-// #include <include/config.hpp>
-
 #include <stdio.h>      // Only for debug prints
 #include <hardware/pio.h>
 // #include <hardware/clocks.h>

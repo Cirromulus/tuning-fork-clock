@@ -1,5 +1,7 @@
 #pragma once
 
+#include <include/types.hpp>
+
 #include "absolute_time.hpp"
 #include "display.hpp"    // a little bit ugly from SW design perspective
 
@@ -62,11 +64,11 @@ class TimeParser
             }
 
             // additon overflow check here
-            // Checks if the remaining space in the <AbsTime> range is bigger than the number to add.
-            // This makes sure that the new result fits into the <AbsTime> range.
+            // Checks if the remaining space in the <AbsDuration> range is bigger than the number to add.
+            // This makes sure that the new result fits into the <AbsDuration> range.
             const uint8_t& currentDigit = maybeNextNumber.value();
 
-            if ((std::numeric_limits<AbsTime>::max() - result) < currentDigit)
+            if ((std::numeric_limits<AbsDuration>::max() - result) < currentDigit)
             {
                 return std::unexpected("Integer overflow: Add");
             }
@@ -107,7 +109,7 @@ public:
     }
 
     constexpr
-    std::expected<AbsTime, std::string_view>
+    std::expected<AbsDuration, std::string_view>
     parseBuffer()
     {
         if (mWritePointer < 4)
@@ -129,7 +131,7 @@ public:
     }
 
 private:
-    static constexpr size_t max_uint64_digits = ceil(log10(std::numeric_limits<AbsTime>::max()));
+    static constexpr size_t max_uint64_digits = ceil(log10(std::numeric_limits<AbsDuration>::max()));
     static constexpr std::string_view expected_format {"1746090482222"};    // ms
     static_assert(max_uint64_digits >= expected_format.size());
 
@@ -326,3 +328,4 @@ private:
 
     std::array<char, 128> mPrintBuffer;
 };
+

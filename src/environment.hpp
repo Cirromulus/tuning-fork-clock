@@ -9,11 +9,13 @@
 #include "display.hpp"
 // This should / could be abstracted away
 #include "ddf.hpp"
+#include <stdio.h>
 
 namespace enviroment
 {
 
-using MaybeMeasurement = std::expected<BME280::EnvironmentMeasurement, std::string_view>;
+using Measurement = BME280::EnvironmentMeasurement;
+using MaybeMeasurement = std::expected<Measurement, std::string_view>;
 
 template <typename ClockSource>
 class SampleManager
@@ -27,7 +29,7 @@ public:
                 mSensor(setupTempI2c()),
                 mStatus(status),
                 mDisplay(display),
-                mLastMeasurement(std::unexpected("not yet triggered"))
+                mLastMeasurement()
     {}
 
     // Blocks for as long as the sensor is not ready.
@@ -39,10 +41,15 @@ public:
             printf("Could not init BME280.\n");
             mDisplay.showError("Could not init BME280");
         }
+        while(not measure())
+        {
+            printf("No valid measurement of BME280 yet.\n");
+            mDisplay.showError("No Env Measurement Yet");
+        }
     }
 
     constexpr
-    MaybeMeasurement const&
+    Measurement const&
     getLast() const
     {
         return mLastMeasurement;
@@ -50,7 +57,7 @@ public:
     
     // Will update only if the time has come.
     // Poll frequently (or not. I'm not your Mom!)
-    MaybeMeasurement const&
+    Measurement const&
     maybeUpdate()
     {
         if (mSchedule.shouldTrigger())
@@ -61,7 +68,7 @@ public:
             }
             // else: will be re-tried immediately next
         }
-        return mLastMeasurement;
+        return getLast();
     }
 
 private:
@@ -73,7 +80,7 @@ private:
         const auto maybeCurrentEnv = mSensor.readEnvironment();
         if (maybeCurrentEnv)
         {
-            mLastMeasurement = maybeCurrentEnv;
+            mLastMeasurement = *maybeCurrentEnv;
             mDisplay.setTemperature_deg(maybeCurrentEnv->getTemperatureDegree());
             return true;
         }
@@ -108,7 +115,7 @@ private:
     Status& mStatus;
     ClockDisplay& mDisplay;
 
-    MaybeMeasurement mLastMeasurement;
+    Measurement mLastMeasurement;
 };
 
 } // namespace enviroment

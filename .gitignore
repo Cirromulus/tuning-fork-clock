@@ -1,4 +1,7 @@
 build/
 generated/*
 .vscode/
+logs/*.db
+__pycache__/
+pico_flash_region.ld
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "clock_internal.hpp"
+#include "reference_clock_internal.hpp"
 
 #include <lib/pll/pll.hpp>
 

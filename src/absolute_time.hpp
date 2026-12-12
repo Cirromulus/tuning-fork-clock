@@ -1,6 +1,6 @@
 #pragma once
 
-#include <include/config.hpp>
+#include <include/types.hpp>
 
 #include <array>
 #include <string_view>
@@ -13,24 +13,24 @@ class AbsoluteTimeManager
 public:
     struct MixedPrecisionTime
     {
-        AbsTime mMicroseconds;
+        AbsDuration mMicroseconds;
         double mSubMicroseconds; // the fraction after the decimal
 
         constexpr
-        MixedPrecisionTime(const AbsTime& microseconds = 0, const double& subMicroseconds = 0)
+        MixedPrecisionTime(const AbsDuration& microseconds = 0, const double& subMicroseconds = 0)
             : mMicroseconds{microseconds}, mSubMicroseconds{subMicroseconds}
         {
             normalize();
         }
 
         constexpr
-        operator const AbsTime&() const
+        operator const AbsDuration&() const
         {
             return mMicroseconds;
         }
 
         constexpr
-        MixedPrecisionTime operator+(const AbsTime& microseconds) const
+        MixedPrecisionTime operator+(const AbsDuration& microseconds) const
         {
             return MixedPrecisionTime{mMicroseconds + microseconds, mSubMicroseconds};
         }
@@ -42,7 +42,7 @@ public:
         }
 
         constexpr
-        void operator+=(const AbsTime& microseconds)
+        void operator+=(const AbsDuration& microseconds)
         {
             *this = *this + microseconds;
         }
@@ -57,7 +57,7 @@ public:
         constexpr void
         normalize()
         {
-            const AbsTime subMicrosRounded = llround(mSubMicroseconds);
+            const AbsDuration subMicrosRounded = llround(mSubMicroseconds);
             mMicroseconds += subMicrosRounded;
             mSubMicroseconds = mSubMicroseconds - subMicrosRounded;
         }
@@ -65,20 +65,20 @@ public:
 
     struct AbsoluteTimeSet
     {
-        AbsTime timestamp_us;
+        AbsDuration timestamp_us;
         // This is only for tracking the drift since setting absolute time.
         // Not really necessary for this function.
-        std::optional<DiffTime> driftSinceBootUntilUpdate_us;
+        std::optional<DiffDuration> driftSinceBootUntilUpdate_us;
     };
 
 public:
     constexpr
     void
-    setAbsoluteTime_ms(const AbsTime& abs_ms, const std::optional<AbsTime>& maybeTrueBootTime_us = std::nullopt)
+    setAbsoluteTime_ms(const uint64_t& abs_ms, const std::optional<uint64_t>& maybeTrueBootTime_us = std::nullopt)
     {
         // This resets current delta to count from last abs update
-        const std::optional<DiffTime> maybeCurrentDrift_us =
-            maybeTrueBootTime_us.transform([this](const DiffTime& trueBootTime_us){ return trueBootTime_us - getElapsedTimeSinceBoot_us();});
+        const std::optional<DiffDuration> maybeCurrentDrift_us =
+            maybeTrueBootTime_us.transform([this](const DiffDuration& trueBootTime_us){ return trueBootTime_us - getElapsedTimeSinceBoot_us();});
         mAbsoluteTime = AbsoluteTimeSet{abs_ms * 1'000, maybeCurrentDrift_us};
 
         mElapsedTimeSinceAbsolute_us = 0;
@@ -93,7 +93,7 @@ public:
     }
 
     constexpr
-    std::optional<AbsTime>
+    std::optional<AbsDuration>
     getAbsoluteTime_us() const
     {
         if (mAbsoluteTime)
@@ -104,7 +104,7 @@ public:
     }
 
     constexpr
-    std::optional<DiffTime>
+    std::optional<DiffDuration>
     getDriftWhenAbsoluteTimeWasSet_us() const
     {
         if (mAbsoluteTime && mAbsoluteTime->driftSinceBootUntilUpdate_us)
@@ -116,7 +116,7 @@ public:
 
     // will be used when we don't have an absolute time set
     constexpr
-    const AbsTime&
+    const AbsDuration&
     getElapsedTimeSinceBoot_us() const
     {
         return mElapsedTimeSinceBoot_us;
