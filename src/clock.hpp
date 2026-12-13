@@ -123,8 +123,8 @@ public:
     {
         struct TimeManagerMeasurement
         {
-            // Baseline. Either "since boot" or "since reference clock stable"
-            AbsDuration referenceTimestamp_us;
+            AbsDuration internalReferenceTimestamp_us;
+            AbsDuration externalReferenceTimestamp_us;
             AbsDuration estimatedTimeSinceBoot_us;
             DiffDuration driftSinceLastUpdate_us;
             // if we have set absolute time

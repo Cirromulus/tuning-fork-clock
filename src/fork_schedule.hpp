@@ -31,19 +31,22 @@ class ForkSchedule
 public:
     struct Measurement
     {
+        // full cycles since last update
         uint32_t fork_counts_delta;
+        double fork_phase_delta;
+
         // Important: using "native" precision instead of double.
-        typename ClockSource::duration internalDeltaT;
+        typename ClockSource::duration deltaT;
         
         typename ForkFeedback::ThePll::State pllState;
+        pll::Signal pllSignal;
 
-        // obviously only precise against internal clock
+        // obviously only measured against internal reference clock
         constexpr
         double
         getFrequency_Hz() const
         {
-            const auto deltaT_s = std::chrono::duration<double>(internalDeltaT).count();
-            return fork_counts_delta / deltaT_s;
+            return pllSignal.frequencyHz;
         }
     };
 
@@ -72,18 +75,22 @@ public:
         const auto timeSinceLastMeasurement = mUpdateSchedule.timeSinceTrigger();
         mUpdateSchedule.scheduleNext();
 
-        const uint32_t cyclesSinceLastMeasurement = signal.numCycles - mLastForkCycles;
-        mLastForkCycles = signal.numCycles;
+        const uint32_t cyclesSinceLastMeasurement = signal.numCycles - mLastSignal.numCycles;
+        const double phaseSinceLastMeasurement = signal.phase - mLastSignal.phase;
+        mLastSignal = signal;
 
         return Measurement{
             .fork_counts_delta = cyclesSinceLastMeasurement,
-            .internalDeltaT = timeSinceLastMeasurement,
+            .fork_phase_delta = phaseSinceLastMeasurement,
+            .deltaT = timeSinceLastMeasurement,
+            // just for outside logging / view
             .pllState = mForkFeedback.getPllState(),
+            .pllSignal = signal,
         };
     }
 
 private:
-    uint32_t mLastForkCycles{0};
+    pll::Signal mLastSignal{0};
 
     ForkFeedback mForkFeedback;
     SoftSchedule<ClockSource> mUpdateSchedule{};

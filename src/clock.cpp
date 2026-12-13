@@ -41,8 +41,8 @@ std::optional<Clock::LogPoint>
 Clock::update()
 {
     // Get external reference at the same time as we end one integration phase
-    const auto maybeExternalReference = mExternalClock.getTimeSinceReferenceStable_us();
-    const auto internalReference = time_us_64();
+    const auto maybeExternalReference_us = mExternalClock.getTimeSinceReferenceStable_us();
+    const auto internalReference_us = time_us_64();
     const auto maybeNewForkMeasurement = mFork.maybeGetNextPeriod();
     if (not maybeNewForkMeasurement)
     {
@@ -61,7 +61,7 @@ Clock::update()
     // -----------------------------------
 
     const AbsDuration estimatedTimeSinceBoot_us = mAbsTime.getElapsedTimeSinceBoot_us();
-    const AbsDuration referenceTimeSinceBoot_us = maybeExternalReference.value_or(internalReference);
+    const AbsDuration referenceTimeSinceBoot_us = maybeExternalReference_us.value_or(internalReference_us);
     const DiffDuration currentDriftSinceBoot_us = referenceTimeSinceBoot_us - estimatedTimeSinceBoot_us;
     const auto maybeAbsoluteTime_us = mAbsTime.getAbsoluteTime_us();
     const auto maybeDriftWhenTimeWasSet_us = mAbsTime.getDriftWhenAbsoluteTimeWasSet_us();
@@ -72,11 +72,12 @@ Clock::update()
         .env = envMeasurement,
         .estimatedCorrectedDuration_us = delta,
         .time = {
-            .referenceTimestamp_us = referenceTimeSinceBoot_us,
+            .internalReferenceTimestamp_us = internalReference_us,
+            .externalReferenceTimestamp_us = maybeExternalReference_us.value_or(0),
             .estimatedTimeSinceBoot_us = estimatedTimeSinceBoot_us,
             .driftSinceLastUpdate_us = driftSinceAbsoluteTimeWasSet_us,
             .estimatedAbsoluteTime_us = maybeAbsoluteTime_us,
         },
-        .hasExternalReference = maybeExternalReference.has_value()
+        .hasExternalReference = maybeExternalReference_us.has_value()
     };
 }
