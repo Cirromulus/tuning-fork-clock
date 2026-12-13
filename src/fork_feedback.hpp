@@ -7,6 +7,7 @@
 #include <hardware/gpio.h>
 #include <hardware/adc.h>
 #include <pico/multicore.h>
+#include <pico/mutex.h>
 
 #include <optional>
 #include <cmath>
@@ -70,34 +71,49 @@ struct Parameters
 template<typename ClockSource, Parameters params>
 class ForkFeedback
 {
+public:
     using ThePll = PLL<ClockSource, params.pllParams>;
 
-public:
     ForkFeedback(ClockSource const& clock) : mPll{clock}
     {
         setup_gpio();
+        mutex_init(&mPllStateMutex);
+        mutex_init(&mPllSignalMutex);
     }
 
     constexpr
     pll::Signal
-    getSignal()
+    getSignal() const
     {
-        // TODO: Lock against update!
-        return mPll.get();
+        mutex_enter_blocking(&mPllSignalMutex);
+        const auto signal = mPll.get();
+        mutex_exit(&mPllSignalMutex);
+        return signal;
     }
 
     void
     driveFeedback()
     {
-        mPll.update(adc_read());
+        mutex_enter_blocking(&mPllSignalMutex);
+        const typename ThePll::State state = mPll.update(adc_read());
         gpio_put(params.drivePin, mFeedback(mPll.getLast().phase));
+        mutex_exit(&mPllSignalMutex);
+
+        if (mutex_try_enter(&mPllStateMutex, NULL))
+        {
+            mPllState = state;
+            mutex_exit(&mPllStateMutex);
+        }
+
     }
 
-    inline
-    bool
-    isLocked() const
+    const ThePll::State
+    getPllState() const
     {
-        return mIsLocked;
+        mutex_enter_blocking(&mPllStateMutex);
+        const auto state = mPllState;
+        mutex_exit(&mPllStateMutex);
+        return state;
     }
 
 private:
@@ -122,12 +138,12 @@ private:
         gpio_set_dir(params.drivePin, GPIO_OUT);
     }
 
+    mutable mutex_t mPllSignalMutex;
     ThePll mPll;
     FeedbackTiming<params.threshold, params.phaseOffset> mFeedback;
 
-    // TODO: Atomic?
-    bool mIsLocked;
-    
+    mutable mutex_t mPllStateMutex;
+    typename ThePll::State mPllState;
 };
 
 } // namespace forg
