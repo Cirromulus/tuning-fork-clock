@@ -57,6 +57,7 @@ public:
         constexpr void
         normalize()
         {
+            // TODO: Use full subMicrosecond precision and only roll over on whole Microsecond!
             const AbsDuration subMicrosRounded = llround(mSubMicroseconds);
             mMicroseconds += subMicrosRounded;
             mSubMicroseconds = mSubMicroseconds - subMicrosRounded;

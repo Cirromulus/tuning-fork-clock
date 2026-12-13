@@ -11,9 +11,8 @@ Clock::Clock(ClockDisplay& display,
              Status& status) :
         mClock(),
         mExternalClock(),
-        mDisplay(display),
-        mStatus(status),
         mFork{mClock, clogg::updateEstimationEvery},
+        // TODO: Remove need for status / display passing here
         mEnvMeasurement(mClock, status, display, clogg::measureEnvEvery),
         mPeriodEstimator{
             PolynomCalc{clogg::temperatureCalibrationPolynom},
@@ -41,6 +40,9 @@ Clock::initialize()
 std::optional<Clock::LogPoint>
 Clock::update()
 {
+    // Get external reference at the same time as we end one integration phase
+    const auto maybeExternalReference = mExternalClock.getTimeSinceReferenceStable_us();
+    const auto internalReference = time_us_64();
     const auto maybeNewForkMeasurement = mFork.maybeGetNextPeriod();
     if (not maybeNewForkMeasurement)
     {
@@ -49,43 +51,6 @@ Clock::update()
     }
     const auto& newForkMeasurement = *maybeNewForkMeasurement;
 
-    if (not newForkMeasurement.isLocked)
-    {
-        // TODO: Once out of lock, reset absolute time?
-        // Or display a "has lost lock" led until re-set (of time).
-        // mAbsTime.notifyLoss();
-        mDisplay.showError("No Lock");
-        mStatus.noSignal();
-    }
-    else
-    {
-        // Handling sanity of measured values
-        // This is based on internal reference, because precision is not important
-        if (newForkMeasurement.getFrequency_Hz() > (clogg::expectedForkFreq + clogg::expectedDeviation))
-        {
-            mDisplay.showError("fTooLow");
-            mStatus.tooLowFrequency();
-            printf("Fork frequency too low: %luHz\n", newForkMeasurement.getFrequency_Hz());
-            return {};
-        }
-        else if (newForkMeasurement.getFrequency_Hz() < (clogg::expectedForkFreq - clogg::expectedDeviation))
-        {
-            mDisplay.showError("fTooHigh");
-            mStatus.tooHighFrequency();
-            printf("Fork frequency too high: %luHz\n", newForkMeasurement.getFrequency_Hz());
-            return {};
-        }
-    }
-    
-
-    // ----
-    
-    const auto maybeExternalReference = mExternalClock.getTimeSinceReferenceStable_us();
-    // Set status "default", will be overwritten later if something errored
-    mStatus.expectedFrequency(maybeExternalReference.has_value());
-
-    // ----
-    
     const BME280::EnvironmentMeasurement& envMeasurement = mEnvMeasurement.getLast();
 
     // ------ The Interesting Thing ------
@@ -93,32 +58,25 @@ Clock::update()
     // Now we should either limit by checking forkMeasurement, or add the actual numCycles to this measurement function call!
     const double delta = mPeriodEstimator.consumeNextMeasurement(envMeasurement.temperature_centidegree);
     mAbsTime.increaseDelta_us(delta);
-    const DiffDuration currentDriftSinceBoot_us =
-        mExternalClock.getTimeSinceReferenceStable_us()
-                .value_or(time_us_64())
-                - mAbsTime.getElapsedTimeSinceBoot_us();
     // -----------------------------------
 
-
-    // --- print current time to screen ---
-    mDisplay.setElapsedTimeSinceBoot_us(mAbsTime.getElapsedTimeSinceBoot_us());
-    if (const auto maybeAbsoluteTime_us = mAbsTime.getAbsoluteTime_us())
-    {
-        mDisplay.setAbsoluteTime_us(*maybeAbsoluteTime_us);
-        if (const auto maybeDriftSinceUpdate_us = mAbsTime.getDriftWhenAbsoluteTimeWasSet_us())
-        {
-            // if we have it, show drift since set of time.
-            // FIXME: This decision probably should be done in the display itself.
-            mDisplay.setCurrentDrift_us(currentDriftSinceBoot_us - *maybeDriftSinceUpdate_us);
-        }
-    }
-    else
-    {
-        // No absolute time, show drift since boot
-        mDisplay.setCurrentDrift_us(currentDriftSinceBoot_us);
-    }
+    const AbsDuration estimatedTimeSinceBoot_us = mAbsTime.getElapsedTimeSinceBoot_us();
+    const AbsDuration referenceTimeSinceBoot_us = maybeExternalReference.value_or(internalReference);
+    const DiffDuration currentDriftSinceBoot_us = referenceTimeSinceBoot_us - estimatedTimeSinceBoot_us;
+    const auto maybeAbsoluteTime_us = mAbsTime.getAbsoluteTime_us();
+    const auto maybeDriftWhenTimeWasSet_us = mAbsTime.getDriftWhenAbsoluteTimeWasSet_us();
+    const DiffDuration driftSinceAbsoluteTimeWasSet_us = currentDriftSinceBoot_us - maybeDriftWhenTimeWasSet_us.value_or(0);
 
     return LogPoint {
-        .measurement = newForkMeasurement
+        .fork = newForkMeasurement,
+        .env = envMeasurement,
+        .estimatedCorrectedDuration_us = delta,
+        .time = {
+            .referenceTimestamp_us = referenceTimeSinceBoot_us,
+            .estimatedTimeSinceBoot_us = estimatedTimeSinceBoot_us,
+            .driftSinceLastUpdate_us = driftSinceAbsoluteTimeWasSet_us,
+            .estimatedAbsoluteTime_us = maybeAbsoluteTime_us,
+        },
+        .hasExternalReference = maybeExternalReference.has_value()
     };
 }

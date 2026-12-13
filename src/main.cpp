@@ -59,6 +59,7 @@ main()
         const auto maybeLog = clock.update();
         if (maybeLog)
         {
+            const Clock::LogPoint& logPoint = *maybeLog;
             // TODO
             // // ----- emit measurements to log -----
             // // TODO: Update logger to contain the new interesting values
@@ -73,7 +74,41 @@ main()
             //                     envMeasurement);
             // // ------------------------------------
 
-            // Perhaps decouple display update? Will probably work like this anyway
+            if (not logPoint.fork.pllState.isLocked())
+            {
+                // TODO: Once out of lock, reset absolute time?
+                // Or display a "has lost lock" led until re-set (of time).
+                // mAbsTime.notifyLoss();
+                display.showError("No Lock");
+                status.noSignal();
+            }
+            else
+            {
+                // Handling sanity of measured values
+                // This is based on internal reference, because precision is not important
+                if (logPoint.fork.getFrequency_Hz() > (clogg::expectedForkFreq + clogg::expectedDeviation))
+                {
+                    display.showError("fTooLow");
+                    status.tooLowFrequency();
+                    printf("Fork frequency too low: %luHz\n", logPoint.fork.getFrequency_Hz());
+                    return {};
+                }
+                else if (logPoint.fork.getFrequency_Hz() < (clogg::expectedForkFreq - clogg::expectedDeviation))
+                {
+                    display.showError("fTooHigh");
+                    status.tooHighFrequency();
+                    printf("Fork frequency too high: %luHz\n", logPoint.fork.getFrequency_Hz());
+                    return {};
+                }
+            }
+
+            // --- print current time to screen ---
+            display.setElapsedTimeSinceBoot_us(logPoint.time.estimatedTimeSinceBoot_us);
+            display.setCurrentDrift_us(logPoint.time.driftSinceLastUpdate_us);
+            if (logPoint.time.estimatedAbsoluteTime_us.has_value())
+            {
+                display.setAbsoluteTime_us(*logPoint.time.estimatedAbsoluteTime_us);
+            }
             display.update();
         }
         else

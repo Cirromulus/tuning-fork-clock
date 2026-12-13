@@ -8,31 +8,13 @@
 namespace forg // fuggg
 {
 
-template <typename ClockSource>
-struct Measurement
-{
-    uint32_t fork_counts_delta;
-    // Important: using "native" precision instead of double.
-    typename ClockSource::duration internalDeltaT;
-    bool isLocked;
-
-    // obviously only precise against internal clock
-    constexpr
-    double
-    getFrequency_Hz() const
-    {
-        const auto deltaT_s = std::chrono::duration<double>(internalDeltaT).count();
-        return fork_counts_delta / deltaT_s;
-    }
-};
-
 // TODO: Move?
-template <typename Fork, typename ClockSource>
+template <typename ForkFeedback, typename ClockSource>
 class ForkSchedule
 {
 
     // Uff! Es kann nur einen geben!
-    static inline Fork* globalForkForC = nullptr;
+    static inline ForkFeedback* globalForkForC = nullptr;
 
     // C function pointer for object oriented function call wrapper
     static void
@@ -47,7 +29,23 @@ class ForkSchedule
     }
 
 public:
-    using TheMeasurement = Measurement<ClockSource>;
+    struct Measurement
+    {
+        uint32_t fork_counts_delta;
+        // Important: using "native" precision instead of double.
+        typename ClockSource::duration internalDeltaT;
+        
+        typename ForkFeedback::ThePll::State pllState;
+
+        // obviously only precise against internal clock
+        constexpr
+        double
+        getFrequency_Hz() const
+        {
+            const auto deltaT_s = std::chrono::duration<double>(internalDeltaT).count();
+            return fork_counts_delta / deltaT_s;
+        }
+    };
 
     ForkSchedule(ClockSource const& clock,
                     typename ClockSource::duration const& updateEvery) :
@@ -63,7 +61,7 @@ public:
         multicore_launch_core1(forkFeedbackFunction);
     }
 
-    std::optional<TheMeasurement>
+    std::optional<Measurement>
     maybeGetNextPeriod()
     {
         if (not mUpdateSchedule.shouldTrigger())
@@ -77,17 +75,17 @@ public:
         const uint32_t cyclesSinceLastMeasurement = signal.numCycles - mLastForkCycles;
         mLastForkCycles = signal.numCycles;
 
-        return TheMeasurement{
+        return Measurement{
             .fork_counts_delta = cyclesSinceLastMeasurement,
             .internalDeltaT = timeSinceLastMeasurement,
-            .isLocked = mForkFeedback.isLocked()
+            .pllState = mForkFeedback.getPllState(),
         };
     }
 
 private:
     uint32_t mLastForkCycles{0};
 
-    Fork mForkFeedback;
+    ForkFeedback mForkFeedback;
     SoftSchedule<ClockSource> mUpdateSchedule{};
 };
 

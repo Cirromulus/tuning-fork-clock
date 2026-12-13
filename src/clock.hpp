@@ -121,8 +121,21 @@ class Clock
 public:
     struct LogPoint
     {
-        TheForkSchedule::TheMeasurement measurement;
-        // ... TODO
+        struct TimeManagerMeasurement
+        {
+            // Baseline. Either "since boot" or "since reference clock stable"
+            AbsDuration referenceTimestamp_us;
+            AbsDuration estimatedTimeSinceBoot_us;
+            DiffDuration driftSinceLastUpdate_us;
+            // if we have set absolute time
+            std::optional<AbsDuration> estimatedAbsoluteTime_us;
+        };
+
+        TheForkSchedule::Measurement fork;
+        enviroment::Measurement env;
+        double estimatedCorrectedDuration_us;
+        TimeManagerMeasurement time;
+        bool hasExternalReference;
     };
 
     Clock(ClockDisplay& display, Status& status);
@@ -144,10 +157,6 @@ private:
 
     InternalOscClock mClock;
     TheExternalClock mExternalClock;   // init only now. It uses PIO.
-
-    ClockDisplay& mDisplay;
-    Status& mStatus;
-
     TheForkSchedule mFork{mClock, clogg::updateEstimationEvery};
 
     TheSampleManager mEnvMeasurement;
