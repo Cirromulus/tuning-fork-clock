@@ -3,7 +3,7 @@
 #include <include/types.hpp>
 
 #include "absolute_time.hpp"
-#include "display.hpp"    // a little bit ugly from SW design perspective
+#include "serial.hpp"
 
 #include <string_view>
 #include <limits>
@@ -199,17 +199,25 @@ class CommandParser
 
 public:
     constexpr
-    CommandParser(AbsoluteTimeManager& timeManagerReference,
-                  std::optional<std::reference_wrapper<ClockDisplay>> maybeDisplayReference = std::nullopt)
-                  : timeManager{timeManagerReference},
-                    maybeDisplay{maybeDisplayReference}
+    CommandParser(Serial& serial,
+                  AbsoluteTimeManager& timeManagerReference)
+                  : mSerial(serial),
+                    timeManager{timeManagerReference}
     {
     }
 
-    constexpr
-    std::optional<const char*>
-    consumeCharacter(const char& chr)
+    // @return true if time was set sucessfully
+    inline
+    bool
+    tryConsumeNextChar()
     {
+        if (not mSerial.hasChar())
+        {
+            return false;
+        }
+
+        const char chr = mSerial.getChar();
+
         // currently, there is only one command,
         // so there is no need for a header.
         // But here it would be checked with a switch and state.
@@ -219,12 +227,14 @@ public:
             // transition from timestamp
             if (mState == ParseState::timezone)
             {
+                mSerial.print("Spurious space.");
                 reset();
-                return "Spurious space. Resetting!";
+                return false;
             }
             // else
             mState = ParseState::timezone;
-            return " Now at timezone ";
+            mSerial.print(" Now at timezone ");
+            return false;
         }
 
         if (chr == '\n')
@@ -235,33 +245,30 @@ public:
             if (len > 0)
             {
 
-                maybeMsg = string("Setting timezone '%s', ", timezone_identifier);
+                mSerial.print("Setting timezone '%s', ", timezone_identifier);
                 setenv("TZ", timezone_identifier, 1);
                 // I currently don't know a way to check for success / correct timezone
                 tzset();
             }
             const auto maybeParsedTime_ms = mTimeParser.parseBuffer();
-            if (maybeParsedTime_ms)
+            reset();
+            if (not maybeParsedTime_ms)
             {
-                // OK is the magic ACK value for the settime.py script
-                maybeMsg = string("Applying timestamp %llu: OK\r\n", *maybeParsedTime_ms);
-                if (maybeDisplay)
-                {
-                    maybeDisplay->get().showInfo("Set Time", {.end_wait_us = 200'000});
-                }
-
-                // Was clocksource::Internal::getTimeSinceReferenceStable_us()
-                // TODO: Decide whether to use abstraction again? Perhaps interface to std::duration?
-                timeManager.setAbsoluteTime_ms(*maybeParsedTime_ms, time_us_64());
-            }
-            else
-            {
-                maybeMsg = string("Could not parse timestamp: %.*s\r\n",
+                mSerial.print("Could not parse timestamp: %.*s\r\n",
                         maybeParsedTime_ms.error().size(),
                         maybeParsedTime_ms.error().data());
+                return false;
             }
-            reset();
-            return maybeMsg;
+            // else: could parse it!
+
+            // OK is the magic ACK value for the settime.py script
+            mSerial.print("Applying timestamp %llu: OK\r\n", *maybeParsedTime_ms);
+
+            // Was clocksource::Internal::getTimeSinceReferenceStable_us()
+            // TODO: Decide whether to use abstraction again? Perhaps interface to std::duration?
+            timeManager.setAbsoluteTime_ms(*maybeParsedTime_ms, time_us_64());
+
+            return true;
         }
 
         // any other char
@@ -269,7 +276,8 @@ public:
         if (!isprint(chr) || chr == '\r')
         {
             // ignore unprintables and \r for now
-            return std::nullopt; //string("unprintable char (%02X)", chr);
+            // mSerial.print("unprintable char (%02X)", chr);
+            return false;
         }
         switch (mState)
         {
@@ -277,21 +285,24 @@ public:
             if (const auto maybeParseError = mTimeParser.consume_character_ms(chr))
             {
                 reset();
-                return string("Could not consume time character '%c (%X)': %.*s\r\n",
+                mSerial.print("Could not consume time character '%c (%X)': %.*s\r\n",
                         chr, chr,
                         maybeParseError->size(),
                         maybeParseError->data());
+                return false;
             }
             break;
         case ParseState::timezone:
             if (!mTzParser.consumeCharacter(chr))
             {
                 reset();
-                return string("Could not consume timezone character %c (%X)\r\n", chr, chr);
+                mSerial.print("Could not consume timezone character %c (%X)\r\n", chr, chr);
+                return false;
             }
         }
 
-        return string("%c", chr);
+        // writeback
+        mSerial.print(chr);
     }
 
 private:
@@ -301,31 +312,16 @@ private:
         mState = ParseState::timestamp;
         mTimeParser.reset();
         mTzParser.reset();
+        mSerial.print("reset\r\n");
     }
 
-    template<class...Args>
-    std::optional<const char*>
-    string(const char* format, Args&&...args)
-    {
-        const int chars = std::snprintf(mPrintBuffer.begin(), mPrintBuffer.size(), format, std::forward<Args>(args)...);
-        if (chars > 0)
-        {
-            return mPrintBuffer.begin();
-            // return std::string_view{mPrintBuffer.begin(), static_cast<unsigned int>(chars)};
-        }
-        else
-        {
-            return std::nullopt;
-        }
-    }
-
+    Serial& mSerial;
     ParseState mState;
 
-    std::optional<std::reference_wrapper<ClockDisplay>> maybeDisplay;
     AbsoluteTimeManager& timeManager;
     TimeParser mTimeParser;
     TimeZoneParser mTzParser;
 
-    std::array<char, 128> mPrintBuffer;
+    // std::array<char, 128> mPrintBuffer;
 };
 

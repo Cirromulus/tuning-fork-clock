@@ -35,15 +35,16 @@ main()
     ClockDisplay display{expander, displayPinSetup};
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
-    uart_inst_t* const commandPort = setupCommandPort();
+    Serial commandPort {setupCommandPort()};
     // uartTest(commandPort);
-    uart_inst_t* const loggingPort = setupLogPort();
+    // Serial loggingPort {setupLogPort()};
+    Serial loggingPort {UsbCdc{}};
     // uartTest(loggingPort);
 
     CSVLogger logger{loggingPort};   // with default config
 
     Clock clock{display, status};
-    CommandParser commandParser{clock.getTimeManager(), display};
+    CommandParser commandParser{commandPort, clock.getTimeManager()};
 
     // ----- init
 
@@ -108,17 +109,9 @@ main()
 
             // ----------
 
-            if (uart_is_readable(commandPort))
+            if (commandParser.tryConsumeNextChar())
             {
-                // FIXME: Find out why spurious MSBit is set on every fourth char.
-                // Perhaps unintentional FIFO flag?
-                const uint8_t c = uart_getc(commandPort) & 0x7F;
-                const auto maybeFeedback = commandParser.consumeCharacter(c);
-                if (maybeFeedback)
-                {
-                    uart_puts(commandPort, *maybeFeedback);
-                }
-                continue;
+                display.showInfo("Set Time", {.end_wait_us = 200'000});
             }
 
             // ----------
