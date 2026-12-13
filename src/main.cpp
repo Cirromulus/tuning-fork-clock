@@ -60,47 +60,38 @@ main()
         if (maybeLog)
         {
             const Clock::LogPoint& logPoint = *maybeLog;
-            // TODO
-            // // ----- emit measurements to log -----
-            // // TODO: Update logger to contain the new interesting values
-            // logger.addDataPoint(newForkMeasurement.fork_counts_delta,
-            //                     // Hmm, somehow pass more globally / explicitly the native resolution of this counter.
-            //                     std::chrono::duration<uint32_t, std::micro>(newForkMeasurement.internalDeltaT).count(),
-            //                     maybeExternalReference,
-            //                     delta,
-            //                     time.getElapsedTimeSinceBoot_us(),
-            //                     timeEstimator.getEstimatedForkTemperature(),
-            //                     currentDriftSinceBoot_us,
-            //                     envMeasurement);
-            // // ------------------------------------
+
+            logger.addDataPoint(logPoint);
 
             if (not logPoint.fork.pllState.isLocked())
             {
                 // TODO: Once out of lock, reset absolute time?
                 // Or display a "has lost lock" led until re-set (of time).
                 // mAbsTime.notifyLoss();
-                display.showError("No Lock");
+                // display.showError("No Lock");
                 status.noSignal();
             }
             else
             {
-                // Handling sanity of measured values
-                // This is based on internal reference, because precision is not important
-                if (logPoint.fork.getFrequency_Hz() > (clogg::expectedForkFreq + clogg::expectedDeviation))
-                {
-                    display.showError("fTooLow");
-                    status.tooLowFrequency();
-                    printf("Fork frequency too low: %luHz\n", logPoint.fork.getFrequency_Hz());
-                    return {};
-                }
-                else if (logPoint.fork.getFrequency_Hz() < (clogg::expectedForkFreq - clogg::expectedDeviation))
-                {
-                    display.showError("fTooHigh");
-                    status.tooHighFrequency();
-                    printf("Fork frequency too high: %luHz\n", logPoint.fork.getFrequency_Hz());
-                    return {};
-                }
+                status.expectedFrequency(logPoint.hasExternalReference);
             }
+            // else
+            // {
+            //     // Handling sanity of measured values
+            //     // This is based on internal reference, because precision is not important
+            //     if (logPoint.fork.getFrequency_Hz() > (clogg::expectedForkFreq + clogg::expectedDeviation))
+            //     {
+            //         display.showError("fTooLow");
+            //         status.tooLowFrequency();
+            //         printf("Fork frequency too low: %luHz\n", logPoint.fork.getFrequency_Hz());
+            //     }
+            //     else if (logPoint.fork.getFrequency_Hz() < (clogg::expectedForkFreq - clogg::expectedDeviation))
+            //     {
+            //         display.showError("fTooHigh");
+            //         status.tooHighFrequency();
+            //         printf("Fork frequency too high: %luHz\n", logPoint.fork.getFrequency_Hz());
+            //     }
+            // }
 
             // --- print current time to screen ---
             display.setElapsedTimeSinceBoot_us(logPoint.time.estimatedTimeSinceBoot_us);
