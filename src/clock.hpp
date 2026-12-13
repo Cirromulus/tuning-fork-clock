@@ -70,7 +70,7 @@ inline constexpr double expectedDeviation = expectedForkFreq * .10;
 
 inline constexpr forg::Parameters forkParameters {
     .sensePin = config::forkWatchPin,
-    .drivePin = config::forkWatchPin,
+    .drivePin = config::forkDrivePin,
     .pllParams = pll::Parameters
     {
         .centerFrequencyHz = clogg::expectedForkFreq,

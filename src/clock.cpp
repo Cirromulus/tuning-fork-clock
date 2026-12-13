@@ -19,7 +19,8 @@ Clock::Clock(ClockDisplay& display,
             PolynomCalc{clogg::tempRateCalibrationPolynom},
             Damper{clogg::dampFactor}
         }
-    {}
+    {
+    }
 
 void
 Clock::initialize()

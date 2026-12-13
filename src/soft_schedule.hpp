@@ -28,19 +28,26 @@ public:
     bool
     shouldTrigger() const
     {
-        return timeSinceTrigger() > std::chrono::seconds(0);
+        return timeSinceTrigger() >= std::chrono::seconds(0);
     }
 
     void
     scheduleNext()
     {
+        // printf("Scheduling next.\n");
+        // printf("\tLast trigger: %lld\n", mNextTrigger.time_since_epoch().count());
+        // printf("\tNow: %lld\n", mClock.now().time_since_epoch().count());
+        // printf("\tDiff: %lld\n", timeSinceTrigger().count());
         while(shouldTrigger())
         {
             // this will skip samples if we did not get scheduled
             // for more than one samples
             // (instead of "catching up" and producing many unnecessary samples)
+            // printf("\tadding period %lld\n", mPeriod.count());
             mNextTrigger += mPeriod;
         }
+        // printf("Next trigger: %lld\n", mNextTrigger.time_since_epoch().count());
+        // printf("\tIn: %lld\n", timeSinceTrigger().count());
     }
 
     // /tparam reset false: will not reset last trigger. May fire immediately after update.

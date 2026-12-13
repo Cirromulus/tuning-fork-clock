@@ -52,6 +52,7 @@ public:
 
     ForkSchedule(ClockSource const& clock,
                     typename ClockSource::duration const& updateEvery) :
+        mClock(clock),
         mForkFeedback(clock),
         mUpdateSchedule(clock, updateEvery)
     {
@@ -71,9 +72,13 @@ public:
         {
             return {};
         }
-        const auto signal = mForkFeedback.getSignal();
-        const auto timeSinceLastMeasurement = mUpdateSchedule.timeSinceTrigger();
         mUpdateSchedule.scheduleNext();
+
+        const auto now = mClock.now();
+        const auto signal = mForkFeedback.getSignal();
+
+        const auto deltaT = now - mLastMeasureTime;
+        mLastMeasureTime = now;
 
         const uint32_t cyclesSinceLastMeasurement = signal.numCycles - mLastSignal.numCycles;
         const double phaseSinceLastMeasurement = signal.phase - mLastSignal.phase;
@@ -82,7 +87,7 @@ public:
         return Measurement{
             .fork_counts_delta = cyclesSinceLastMeasurement,
             .fork_phase_delta = phaseSinceLastMeasurement,
-            .deltaT = timeSinceLastMeasurement,
+            .deltaT = deltaT,
             // just for outside logging / view
             .pllState = mForkFeedback.getPllState(),
             .pllSignal = signal,
@@ -90,6 +95,8 @@ public:
     }
 
 private:
+    ClockSource const& mClock;
+    typename ClockSource::time_point mLastMeasureTime{};
     pll::Signal mLastSignal{0};
 
     ForkFeedback mForkFeedback;

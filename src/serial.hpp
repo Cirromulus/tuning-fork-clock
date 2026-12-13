@@ -28,33 +28,33 @@ public:
     {
     }
 
-    void
+    inline void
     print(const char c) const
     {
          std::visit([&c](auto output){ write(output, c); }, mOutput);
     }
 
-    void
+    inline void
     print(const char* data) const
     {
         std::visit([&data](auto output){ write(output, data); }, mOutput);
     }
 
     template<class...Args>
-    void
+    inline void
     print(const char* format, Args&&...args)
     {
         const auto maybeString = string(format, std::forward<Args>(args)...);
         print(maybeString.value_or("-- string too big error --"));
     }
 
-    bool
+    inline bool
     hasChar() const
     {
         return std::visit([](auto&& output){ return hasChar(output); }, mOutput);
     }
 
-    char
+    inline char
     getChar() const
     {
         return std::visit([](auto&& output){ return getChar(output); }, mOutput);

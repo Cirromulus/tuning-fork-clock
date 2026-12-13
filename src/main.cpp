@@ -54,9 +54,10 @@ main()
     display.showInfo("InitDone");
 
 
-    // main bigloop: get samples, estimate, print.
     while(true)
     {
+        // Main bigloop. Could benefit from some list of soft-scheduled-elements
+
         const auto maybeLog = clock.update();
         if (maybeLog)
         {

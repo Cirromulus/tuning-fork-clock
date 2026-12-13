@@ -303,6 +303,7 @@ public:
 
         // writeback
         mSerial.print(chr);
+        return false;
     }
 
 private:
