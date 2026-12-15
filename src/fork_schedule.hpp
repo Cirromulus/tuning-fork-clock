@@ -12,7 +12,6 @@ namespace forg // fuggg
 template <typename ForkFeedback, typename ClockSource>
 class ForkSchedule
 {
-
     // Uff! Es kann nur einen geben!
     static inline ForkFeedback* globalForkForC = nullptr;
 
@@ -24,7 +23,14 @@ class ForkSchedule
         // Should only happen on boot
         if (globalForkForC != nullptr)
         {
-            globalForkForC->driveFeedback();
+            while(true)
+            {
+                globalForkForC->driveFeedback();
+            }
+        }
+        else
+        {
+            printf("Error: globalForkForC variable not set. Could not start fork feedback!\r\n");
         }
     }
 

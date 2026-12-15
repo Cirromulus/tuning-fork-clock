@@ -104,7 +104,6 @@ public:
             mPllState = state;
             mutex_exit(&mPllStateMutex);
         }
-
     }
 
     const ThePll::State
@@ -134,8 +133,10 @@ private:
         gpio_set_pulls(params.sensePin, false, true);    // "Weak" pulldown
         gpio_set_function(params.sensePin, GPIO_FUNC_SIO);
 
-        gpio_put(params.drivePin, GPIO_OUT);
+        // output
+        gpio_init(params.drivePin);
         gpio_set_dir(params.drivePin, GPIO_OUT);
+        gpio_put(params.drivePin, 0);
     }
 
     mutable mutex_t mPllSignalMutex;

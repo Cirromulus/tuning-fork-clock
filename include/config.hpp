@@ -30,7 +30,7 @@ namespace config
 
 // Near "GND" for less cable tangling
 inline constexpr Pin forkWatchPin = 29;
-inline constexpr Pin forkDrivePin = 8;
+inline constexpr Pin forkDrivePin = 28;
 inline constexpr Pin referenceClockPin = 9;
 inline constexpr Pin referenceClockDiffPin = 10;
 inline constexpr I2cConfig bme280 {.sda = 26, .scl = 27, .i2c_inst = i2c1};

@@ -35,7 +35,7 @@ main()
     ClockDisplay display{expander, displayPinSetup};
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
-    Serial commandPort {setupCommandPort()};
+    Serial commandPort { setupCommandPort()};
     // uartTest(commandPort);
     // Serial loggingPort {setupLogPort()};
     Serial loggingPort {UsbCdc{}};
