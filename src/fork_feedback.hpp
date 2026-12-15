@@ -11,7 +11,7 @@
 
 #include <optional>
 #include <cmath>
-// #include <atomic>
+#include <optional>
 
 // namespace "fork" not possible because of function `fork(..)` lol
 namespace forg
@@ -60,6 +60,10 @@ struct Parameters
     // This may be a normal binary GPIO
     unsigned drivePin;
 
+    // std::optional is not "structural" enough.
+    // so: Magic value 0 -> don't use that pin
+    unsigned debugPllUpdatePin;
+
     pll::Parameters pllParams;
 
     // feedback timing
@@ -104,6 +108,11 @@ public:
             mPllState = state;
             mutex_exit(&mPllStateMutex);
         }
+
+        if constexpr (params.debugPllUpdatePin != 0)
+        {
+            gpio_put(params.debugPllUpdatePin, !gpio_get(params.debugPllUpdatePin));
+        }
     }
 
     const ThePll::State
@@ -137,6 +146,14 @@ private:
         gpio_init(params.drivePin);
         gpio_set_dir(params.drivePin, GPIO_OUT);
         gpio_put(params.drivePin, 0);
+
+        // debug
+        if constexpr (params.debugPllUpdatePin != 0)
+        {
+            gpio_init(params.debugPllUpdatePin);
+            gpio_set_dir(params.debugPllUpdatePin, GPIO_OUT);
+            gpio_put(params.debugPllUpdatePin, 0);
+        }
     }
 
     mutable mutex_t mPllSignalMutex;
