@@ -99,7 +99,11 @@ public:
     driveFeedback()
     {
         mutex_enter_blocking(&mPllSignalMutex);
-        const typename ThePll::State state = mPll.update(adc_read());
+        const auto val = adc_read();
+        if constexpr (params.debugPllUpdatePin != 0)
+            gpio_put(params.debugPllUpdatePin, true);
+
+        const typename ThePll::State state = mPll.update(val);
         gpio_put(params.drivePin, mFeedback(mPll.getLast().phase));
         mutex_exit(&mPllSignalMutex);
 
@@ -110,9 +114,7 @@ public:
         }
 
         if constexpr (params.debugPllUpdatePin != 0)
-        {
-            gpio_put(params.debugPllUpdatePin, !gpio_get(params.debugPllUpdatePin));
-        }
+            gpio_put(params.debugPllUpdatePin, false);
     }
 
     const ThePll::State
