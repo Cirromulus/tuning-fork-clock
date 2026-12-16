@@ -3,8 +3,8 @@
 #include <include/types.hpp>
 
 #include "absolute_time.hpp"
-#include "serial.hpp"
 
+#include <iostream>
 #include <string_view>
 #include <limits>
 #include <cmath>
@@ -14,7 +14,6 @@
 #include <functional>
 #include <cctype>
 #include <time.h>
-#include <stdlib.h>
 
 class TimeParser
 {
@@ -199,9 +198,9 @@ class CommandParser
 
 public:
     constexpr
-    CommandParser(Serial const& serial,
+    CommandParser(std::iostream& stream,
                   AbsoluteTimeManager& timeManagerReference)
-                  : mSerial(serial),
+                  : iostream(stream),
                     timeManager{timeManagerReference}
     {
     }
@@ -211,12 +210,12 @@ public:
     bool
     tryConsumeNextChar()
     {
-        if (not mSerial.hasChar())
+        char chr;
+
+        if (not iostream.get(chr))
         {
             return false;
         }
-
-        const char chr = mSerial.getChar();
 
         // currently, there is only one command,
         // so there is no need for a header.
@@ -227,13 +226,13 @@ public:
             // transition from timestamp
             if (mState == ParseState::timezone)
             {
-                mSerial.print("Spurious space.");
+                iostream << "Spurious space.";
                 reset();
                 return false;
             }
             // else
             mState = ParseState::timezone;
-            mSerial.print(" Now at timezone ");
+            iostream << " Now at timezone ";
             return false;
         }
 
@@ -245,7 +244,7 @@ public:
             if (len > 0)
             {
 
-                mSerial.print("Setting timezone '%s', ", timezone_identifier);
+                iostream << "Setting timezone '" << timezone_identifier << "'" << std::endl;
                 setenv("TZ", timezone_identifier, 1);
                 // I currently don't know a way to check for success / correct timezone
                 tzset();
@@ -254,15 +253,13 @@ public:
             reset();
             if (not maybeParsedTime_ms)
             {
-                mSerial.print("Could not parse timestamp: %.*s\r\n",
-                        maybeParsedTime_ms.error().size(),
-                        maybeParsedTime_ms.error().data());
+                iostream << "Could not parse timestamp: " << maybeParsedTime_ms.error() << std::endl;
                 return false;
             }
             // else: could parse it!
 
             // OK is the magic ACK value for the settime.py script
-            mSerial.print("Applying timestamp %llu: OK\r\n", *maybeParsedTime_ms);
+            iostream << "Applying timestamp " << *maybeParsedTime_ms << ": OK" << std::endl;
 
             // Was clocksource::Internal::getTimeSinceReferenceStable_us()
             // TODO: Decide whether to use abstraction again? Perhaps interface to std::duration?
@@ -276,7 +273,7 @@ public:
         if (!isprint(chr) || chr == '\r')
         {
             // ignore unprintables and \r for now
-            // mSerial.print("unprintable char (%02X)", chr);
+            // iostream << "unprintable char (%02X)", chr);
             return false;
         }
         switch (mState)
@@ -285,10 +282,9 @@ public:
             if (const auto maybeParseError = mTimeParser.consume_character_ms(chr))
             {
                 reset();
-                mSerial.print("Could not consume time character '%c (%X)': %.*s\r\n",
-                        chr, chr,
-                        maybeParseError->size(),
-                        maybeParseError->data());
+                iostream << "Could not consume time character ";
+                iostream << "'" << chr << " (" << std::hex << +chr << std::dec << ")'";
+                iostream << ": " << *maybeParseError;
                 return false;
             }
             break;
@@ -296,13 +292,14 @@ public:
             if (!mTzParser.consumeCharacter(chr))
             {
                 reset();
-                mSerial.print("Could not consume timezone character %c (%X)\r\n", chr, chr);
+                iostream << "Could not consume timezone character ";
+                iostream << "'" << chr << " (" << std::hex << +chr << std::dec << ")'";
                 return false;
             }
         }
 
         // writeback
-        mSerial.print(chr);
+        iostream << chr;
         return false;
     }
 
@@ -313,10 +310,10 @@ private:
         mState = ParseState::timestamp;
         mTimeParser.reset();
         mTzParser.reset();
-        mSerial.print("reset\r\n");
+        iostream << "reset" << std::endl;
     }
 
-    Serial const& mSerial;
+    std::iostream& iostream;
     ParseState mState;
 
     AbsoluteTimeManager& timeManager;

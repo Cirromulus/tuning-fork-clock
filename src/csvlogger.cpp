@@ -23,55 +23,48 @@ CSVLogger::addDataPoint(Clock::LogPoint const& s)
 
     if (mConfig.period)
     {
-        mSerial.print("%u", s.fork.fork_counts_delta);
-        mSerial.print(",%f", s.fork.fork_phase_delta);
-        mSerial.print(",%lld", s.fork.deltaT.count());
+        add(s.fork.fork_counts_delta);
+        add(s.fork.fork_phase_delta);
+        add(s.fork.deltaT.count());
     }
     if (mConfig.timestamps)
     {
-        mSerial.print(",%llu", s.time.internalReferenceTimestamp_us);
-        mSerial.print(",%llu", s.time.externalReferenceTimestamp_us);
+        add(s.time.internalReferenceTimestamp_us);
+        add(s.time.externalReferenceTimestamp_us);
     }
     if (mConfig.bmeData)
     {
-        mSerial.print(",%lld,%llu,%llu",
-            s.env.temperature_centidegree,
-            s.env.pressure_q23_8,
-            s.env.humidity_q22_10
-        );
+        add(s.env.temperature_centidegree);
+        add(s.env.pressure_q23_8);
+        add(s.env.humidity_q22_10);
     }
     if (mConfig.estimations)
     {
-        mSerial.print(",%lu,%llu",
-                s.estimatedCorrectedDuration_us,
-                s.time.estimatedTimeSinceBoot_us
-        );
+        add(s.estimatedCorrectedDuration_us);
+        add(s.time.estimatedTimeSinceBoot_us);
     }
     if (mConfig.humanReadables)
     {
-        mSerial.print(",%f,%ld,%lu,%lu",
-                s.fork.getFrequency_Hz(),
-                s.env.getTemperatureDegree(),
-                s.env.getPressurePa(),
-                s.env.getHumidityPercentRH());
+        add(s.fork.getFrequency_Hz());
+        add(s.env.getTemperatureDegree());
+        add(s.env.getPressurePa());
+        add(s.env.getHumidityPercentRH());
     }
     if (mConfig.differenceToInternal)
     {
-        mSerial.print(",%lld", s.time.driftSinceLastUpdate_us);
+        add(s.time.driftSinceLastUpdate_us);
     }
     if (mConfig.pllState)
     {
-        mSerial.print(",%f,%f,%f,%f,%f,%f",
-            s.fork.pllState.inputOffset,
-            s.fork.pllState.inputNormalizer.filteredRms,
-            s.fork.pllState.inputNormalizer.filteredGain,
-            s.fork.pllState.integrator,
-            s.fork.pllState.filteredPhaseDetector,
-            s.fork.pllState.lockness
-        );
+        add(s.fork.pllState.inputOffset);
+        add(s.fork.pllState.inputNormalizer.filteredRms);
+        add(s.fork.pllState.inputNormalizer.filteredGain);
+        add(s.fork.pllState.integrator);
+        add(s.fork.pllState.filteredPhaseDetector);
+        add(s.fork.pllState.lockness);
     }
 
-    mSerial.print ("\r\n");
+    endline();
 
     if (mCurrentLine % mConfig.headerEveryNumLines == 0)
     {
@@ -85,47 +78,48 @@ CSVLogger::emitHeader()
 {
     if (mConfig.period)
     {
-        mSerial.print ("Fork Full Cycles [count], ");
-        mSerial.print ("Fork phase [rad], ");
-        mSerial.print ("DeltaT (internal) [count], ");
+        add("Fork Full Cycles [count]");
+        add("Fork phase [rad]");
+        add("DeltaT (internal) [count]");
     }
     if (mConfig.timestamps)
     {
-        mSerial.print ("Timestamp (internal) [count], ");
-        mSerial.print ("Timestamp (external) [count], ");
+        add("Timestamp (internal) [count]");
+        add("Timestamp (external) [count]");
     }
     if (mConfig.bmeData)
     {
-        mSerial.print ("Temperature [0.01 DegC], ");
-        mSerial.print ("Pressure [2^(-8) Pa], ");
-        mSerial.print ("Humidity [2^(-10) %RH], ");
+        add("Temperature [0.01 DegC]");
+        add("Pressure [2^(-8) Pa]");
+        add("Humidity [2^(-10) %RH]");
 
     }
     if (mConfig.estimations)
     {
-        mSerial.print (", Estimated DeltaT [us]");
-        mSerial.print (", Estimated elapsed time [us]");
+        add("Estimated DeltaT [us]");
+        add("Estimated elapsed time [us]");
     }
     if (mConfig.humanReadables)
     {
-        mSerial.print (", Current Frequency [Hz]");
-        mSerial.print (", Temperature [DegC]");
-        mSerial.print (", Pressure [Pa]");
-        mSerial.print (", Humidity [%RH]");
+        add("Current Frequency [Hz]");
+        add("Temperature [DegC]");
+        add("Pressure [Pa]");
+        add("Humidity [%RH]");
 
     }
     if (mConfig.differenceToInternal)
     {
-        mSerial.print (", Difference to internal time [us]");
+        add("Difference to internal time [us]");
     }
     if (mConfig.pllState)
     {
-        mSerial.print (", Pll Input Offset [ADC count]");
-        mSerial.print (", Normalizer RMS");
-        mSerial.print (", Normalizer Gain");
-        mSerial.print (", Integrator [Hz]");
-        mSerial.print (", Phase Detector [?]");
-        mSerial.print (", Lockness [??]");
+        add("Pll Input Offset [ADC count]");
+        add("Normalizer RMS");
+        add("Normalizer Gain");
+        add("Integrator [Hz]");
+        add("Phase Detector [?]");
+        add("Lockness [??]");
     }
-    mSerial.print ("\r\n");
+
+    endline();
 }

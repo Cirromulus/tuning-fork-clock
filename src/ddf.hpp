@@ -12,9 +12,7 @@ i2c_inst_t* setupTempI2c();
 
 i2c_inst_t* setupMcpI2c();
 
-uart_inst_t* setupCommandPort();
-
-uart_inst_t* setupLogPort();
+uart_inst_t* setupUartPort();
 
 void
 recoverTempI2c();

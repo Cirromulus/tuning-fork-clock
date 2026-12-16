@@ -3,12 +3,10 @@
 // For EnvironmentMeasurement.
 // This include is not well for separation of concerns
 #include <lib/bme280.hpp>
-#include "serial.hpp"
 #include "clock.hpp"
 
 #include <pico/stdlib.h>
-// #include <chrono>
-#include <cstdio>
+#include <ostream>
 #include <cstddef>
 
 
@@ -32,8 +30,8 @@ public:
     using Period_counts = uint32_t;
     
     // TODO: Add abstraction layer to uart to not have the dependency here
-    constexpr CSVLogger(Serial const& output, LoggerConfig const& config = LoggerConfig{})
-        : mConfig{config}, mCurrentLine{0}, mSerial{output}
+    constexpr CSVLogger(std::ostream& output, LoggerConfig const& config = LoggerConfig{})
+        : mConfig{config}, mCurrentLine{0}, mOstream{output}
     {
     }
 
@@ -44,7 +42,20 @@ private:
     void
     emitHeader();
 
+    template <typename T>
+    void
+    add(T&& t)
+    {
+        mOstream << std::forward<T>(t) << ",";
+    }
+
+    void
+    endline()
+    {
+        mOstream << std::endl;
+    }
+
     LoggerConfig mConfig;
     size_t mCurrentLine;
-    Serial const& mSerial;
+    std::ostream& mOstream;
 };

@@ -7,6 +7,7 @@
 #include "csvlogger.hpp"
 #include "command.hpp"
 #include "clock.hpp"
+#include "serial.hpp"
 
 // #include "tests.hpp"
 
@@ -17,6 +18,7 @@
 #include <stdio.h>
 #include <cinttypes>
 #include <array>
+#include <iostream>
 
 int
 main()
@@ -35,16 +37,13 @@ main()
     ClockDisplay display{expander, displayPinSetup};
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
-    Uart commandPort { setupCommandPort()};
-    // uartTest(commandPort);
-    // Serial loggingPort {setupLogPort()};
-    UsbSerial loggingPort {};
-    // uartTest(loggingPort);
+    UartIoStream<16, 128> uartstream{setupUartPort()};
 
-    CSVLogger logger{loggingPort};   // with default config
+
+    CSVLogger logger{uartstream};   // with default config
 
     Clock clock{display, status};
-    CommandParser commandParser{commandPort, clock.getTimeManager()};
+    CommandParser commandParser{std::cout, clock.getTimeManager()};
 
     // ----- init
 
@@ -52,7 +51,6 @@ main()
 
     // -- init done --
     display.showInfo("InitDone");
-
 
     while(true)
     {
