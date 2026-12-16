@@ -9,62 +9,41 @@
 #include <cstdio>
 #include <variant>
 
-struct UsbCdc{};
+// TODO: This could totally be a custom ostream with the c++23 spanstream as an intermediate!
+
 
 class Serial
 {
-    using Output = std::variant<
-        uart_inst_t*,
-        UsbCdc
-    >;
 public:
-    constexpr
-    Serial(uart_inst_t* uart) : mOutput{uart}, mPrintBuffer{}
-    {
-    }
+    Serial() = default;
+    Serial(Serial&) = delete;
+    Serial operator=(Serial) = delete;
 
-    constexpr
-    Serial(UsbCdc usb = {}) : mOutput(usb), mPrintBuffer{}
-    {
-    }
 
-    inline void
-    print(const char c) const
-    {
-         std::visit([&c](auto output){ write(output, c); }, mOutput);
-    }
+    virtual void
+    print(const char c) const = 0;
 
-    inline void
-    print(const char* data) const
-    {
-        std::visit([&data](auto output){ write(output, data); }, mOutput);
-    }
+    virtual void
+    print(const char* data) const = 0;
 
     template<class...Args>
-    inline void
-    print(const char* format, Args&&...args)
+    void
+    print(const char* format, Args&&...args) const
     {
         const auto maybeString = string(format, std::forward<Args>(args)...);
         print(maybeString.value_or("-- string too big error --"));
     }
 
-    inline bool
-    hasChar() const
-    {
-        return std::visit([](auto&& output){ return hasChar(output); }, mOutput);
-    }
+    virtual bool
+    hasChar() const = 0;
 
-    inline char
-    getChar() const
-    {
-        return std::visit([](auto&& output){ return getChar(output); }, mOutput);
-        return 0;
-    }
+    virtual char
+    getChar() const = 0;
 
 private:
     template<class...Args>
     std::optional<const char*>
-    string(const char* format, Args&&...args)
+    string(const char* format, Args&&...args) const
     {
         const int chars = std::snprintf(mPrintBuffer.begin(), mPrintBuffer.size(), format, std::forward<Args>(args)...);
         if (chars > 0)
@@ -78,66 +57,72 @@ private:
         }
     }
 
-    // ----
+    mutable std::array<char, 128> mPrintBuffer;
+};
 
-    static void
-    write(uart_inst_t* const uart, const char c)
-    {
-        uart_putc(uart, c);
-    }
-
-    static void
-    write(UsbCdc, const char c)
+class UsbSerial : public Serial
+{
+public:
+    void
+    print(const char c) const override
     {
         stdio_putchar(c);
     }
 
-    // ----
-
-    static void
-    write(uart_inst_t* const uart, const char* buf)
+    void
+    print(const char* buf) const override
     {
-        uart_puts(uart, buf);
+        int len = (int)strlen(buf);
+        stdio_put_string(buf, len, false, false);
+        stdio_flush();
     }
 
-    static void
-    write(UsbCdc, const char* buf)
-    {
-        stdio_puts_raw(buf);
-    }
-
-    // ----
-
-    static bool
-    hasChar(uart_inst_t* const uart)
-    {
-        return uart_is_readable(uart);
-    }
-
-    static bool
-    hasChar(UsbCdc)
+    bool
+    hasChar() const override
     {
         // weird Hack that relies on the fact that USB CDC is set up the way it is
         return tud_cdc_available();
     }
 
-    // ----
-
-    static char
-    getChar(uart_inst_t* const uart)
-    {
-        // FIXME: Find out why spurious MSBit is set on every fourth char.
-        // Perhaps unintentional FIFO flag? Or "EOF"?
-        return uart_getc(uart) & 0x7F;
-    }
-
-    static char
-    getChar(UsbCdc)
+    char
+    getChar() const override
     {
         return stdio_getchar();
     }
+};
 
+class Uart : public Serial
+{
+public:
+    Uart(uart_inst_t* uart) : mUart(uart)
+    {
+    }
 
-    Output mOutput;
-    std::array<char, 128> mPrintBuffer;
+    void
+    print(const char c) const override
+    {
+        uart_putc(mUart, c);
+    }
+
+    void
+    print(const char* buf) const override
+    {
+        uart_puts(mUart, buf);
+    }
+
+    bool
+    hasChar() const override
+    {
+        return uart_is_readable(mUart);
+    }
+
+    char
+    getChar() const override
+    {
+        // FIXME: Find out why spurious MSBit is set on every fourth char.
+        // Perhaps unintentional FIFO flag? Or "EOF"?
+        return uart_getc(mUart) & 0x7F;
+    }
+private:
+    uart_inst_t* mUart;
 };

@@ -199,7 +199,7 @@ class CommandParser
 
 public:
     constexpr
-    CommandParser(Serial& serial,
+    CommandParser(Serial const& serial,
                   AbsoluteTimeManager& timeManagerReference)
                   : mSerial(serial),
                     timeManager{timeManagerReference}
@@ -316,7 +316,7 @@ private:
         mSerial.print("reset\r\n");
     }
 
-    Serial& mSerial;
+    Serial const& mSerial;
     ParseState mState;
 
     AbsoluteTimeManager& timeManager;

@@ -6,90 +6,77 @@ CSVLogger::addDataPoint(Clock::LogPoint const& s)
     // I would like to make that more generic. Enum -> Type & member translation with templates?
 
 
-    printf("\n");
+    // printf("\n");
 
-    printf("\t@cycles     : %u.%d\n",
-            s.fork.pllSignal.numCycles,
-            s.fork.pllSignal.phase
+    // printf("\t@cycles     : %u.%d\n",
+    //         s.fork.pllSignal.numCycles,
+    //         s.fork.pllSignal.phase
+    //     );
+    // printf("\tdelta cycles: %u.%d\n",
+    //         s.fork.fork_counts_delta,
+    //         s.fork.fork_phase_delta
+    //     );
+    // printf("\tdelta_t     : %lld counts\n", s.fork.deltaT.count());
+    // printf("\tdelta_t     : %fs\n", std::chrono::duration<double>(s.fork.deltaT));
+    // printf("\tfrequency   : %fHz\n", s.fork.pllSignal.frequencyHz);
+    // printf("\tlocked      : %s\n", s.fork.pllState.isLocked() ? "true" : "false");
+
+    if (mConfig.period)
+    {
+        mSerial.print("%u", s.fork.fork_counts_delta);
+        mSerial.print(",%f", s.fork.fork_phase_delta);
+        mSerial.print(",%lld", s.fork.deltaT.count());
+    }
+    if (mConfig.timestamps)
+    {
+        mSerial.print(",%llu", s.time.internalReferenceTimestamp_us);
+        mSerial.print(",%llu", s.time.externalReferenceTimestamp_us);
+    }
+    if (mConfig.bmeData)
+    {
+        mSerial.print(",%lld,%llu,%llu",
+            s.env.temperature_centidegree,
+            s.env.pressure_q23_8,
+            s.env.humidity_q22_10
         );
-    printf("\tdelta cycles: %u.%d\n",
-            s.fork.fork_counts_delta,
-            s.fork.fork_phase_delta
+    }
+    if (mConfig.estimations)
+    {
+        mSerial.print(",%lu,%llu",
+                s.estimatedCorrectedDuration_us,
+                s.time.estimatedTimeSinceBoot_us
         );
-    printf("\tdelta_t     : %lld counts\n", s.fork.deltaT.count());
-    printf("\tdelta_t     : %fs\n", std::chrono::duration<double>(s.fork.deltaT));
-    printf("\tfrequency   : %fHz\n", s.fork.pllSignal.frequencyHz);
-    printf("\tlocked      : %s\n", s.fork.pllState.isLocked() ? "true" : "false");
+    }
+    if (mConfig.humanReadables)
+    {
+        mSerial.print(",%f,%ld,%lu,%lu",
+                s.fork.getFrequency_Hz(),
+                s.env.getTemperatureDegree(),
+                s.env.getPressurePa(),
+                s.env.getHumidityPercentRH());
+    }
+    if (mConfig.differenceToInternal)
+    {
+        mSerial.print(",%lld", s.time.driftSinceLastUpdate_us);
+    }
+    if (mConfig.pllState)
+    {
+        mSerial.print(",%f,%f,%f,%f,%f,%f",
+            s.fork.pllState.inputOffset,
+            s.fork.pllState.inputNormalizer.filteredRms,
+            s.fork.pllState.inputNormalizer.filteredGain,
+            s.fork.pllState.integrator,
+            s.fork.pllState.filteredPhaseDetector,
+            s.fork.pllState.lockness
+        );
+    }
 
-    // FIXME: Somehow crashes the System?!
-    // Probably something with the Serial abstraction
+    mSerial.print ("\r\n");
 
-    // printf("Add data point");
-    // printf("period");
-    // if (mConfig.period)
-    // {
-    //     mSerial.print("%lld", s.fork.fork_counts_delta);
-    //     mSerial.print("%f", s.fork.fork_phase_delta);
-    //     mSerial.print("%lld", s.fork.deltaT.count());
-    // }
-    // printf("timestamps");
-    // if (mConfig.timestamps)
-    // {
-    //     mSerial.print(",%llu", s.time.internalReferenceTimestamp_us);
-    //     mSerial.print(",%llu", s.time.externalReferenceTimestamp_us);
-    // }
-    // printf("bmeData");
-    // if (mConfig.bmeData)
-    // {
-    //     mSerial.print(",%lld,%llu,%llu",
-    //         s.env.temperature_centidegree,
-    //         s.env.pressure_q23_8,
-    //         s.env.humidity_q22_10
-    //     );
-    // }
-    // printf("estimations");
-    // if (mConfig.estimations)
-    // {
-    //     mSerial.print(",%lu,%llu",
-    //             s.estimatedCorrectedDuration_us,
-    //             s.time.estimatedTimeSinceBoot_us
-    //     );
-    // }
-    // printf("humanReadables");
-    // if (mConfig.humanReadables)
-    // {
-    //     mSerial.print(",%f,%ld,%lu,%lu",
-    //             s.fork.getFrequency_Hz(),
-    //             s.env.getTemperatureDegree(),
-    //             s.env.getPressurePa(),
-    //             s.env.getHumidityPercentRH());
-    // }
-    // printf("diffToInternal");
-    // if (mConfig.differenceToInternal)
-    // {
-    //     mSerial.print(",%lld", s.time.driftSinceLastUpdate_us);
-    // }
-    // printf("pllState");
-    // if (mConfig.pllState)
-    // {
-    //     mSerial.print(",%f,%f,%f,%f,%f,%f",
-    //         s.fork.pllState.inputOffset,
-    //         s.fork.pllState.inputNormalizer.filteredRms,
-    //         s.fork.pllState.inputNormalizer.filteredGain,
-    //         s.fork.pllState.integrator,
-    //         s.fork.pllState.filteredPhaseDetector,
-    //         s.fork.pllState.lockness
-    //     );
-    // }
-
-    // printf("endline");
-    // mSerial.print ("\r\n");
-
-    // if (mCurrentLine % mConfig.headerEveryNumLines == 0)
-    // {
-    //     printf("header");
-    //     emitHeader();
-    // }
+    if (mCurrentLine % mConfig.headerEveryNumLines == 0)
+    {
+        emitHeader();
+    }
     mCurrentLine++;
 }
 

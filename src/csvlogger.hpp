@@ -32,7 +32,7 @@ public:
     using Period_counts = uint32_t;
     
     // TODO: Add abstraction layer to uart to not have the dependency here
-    constexpr CSVLogger(Serial& output, LoggerConfig const& config = LoggerConfig{})
+    constexpr CSVLogger(Serial const& output, LoggerConfig const& config = LoggerConfig{})
         : mConfig{config}, mCurrentLine{0}, mSerial{output}
     {
     }
@@ -46,5 +46,5 @@ private:
 
     LoggerConfig mConfig;
     size_t mCurrentLine;
-    Serial mSerial;
+    Serial const& mSerial;
 };

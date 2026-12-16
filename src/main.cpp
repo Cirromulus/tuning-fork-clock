@@ -35,10 +35,10 @@ main()
     ClockDisplay display{expander, displayPinSetup};
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
-    Serial commandPort { setupCommandPort()};
+    Uart commandPort { setupCommandPort()};
     // uartTest(commandPort);
     // Serial loggingPort {setupLogPort()};
-    Serial loggingPort {UsbCdc{}};
+    UsbSerial loggingPort {};
     // uartTest(loggingPort);
 
     CSVLogger logger{loggingPort};   // with default config
