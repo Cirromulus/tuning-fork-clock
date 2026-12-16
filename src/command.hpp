@@ -145,6 +145,7 @@ private:
 class TimeZoneParser
 {
 public:
+    // Weird but we need the zero delimiter for setenv TZ
     struct StringWithLength
     {
         const char* str;
@@ -198,9 +199,11 @@ class CommandParser
 
 public:
     constexpr
-    CommandParser(std::iostream& stream,
+    CommandParser(std::istream& input,
+                  std::ostream& output,
                   AbsoluteTimeManager& timeManagerReference)
-                  : iostream(stream),
+                  : istream(input),
+                    ostream(output),
                     timeManager{timeManagerReference}
     {
     }
@@ -212,10 +215,13 @@ public:
     {
         char chr;
 
-        if (not iostream.get(chr))
+        if (not istream.get(chr))
         {
             return false;
         }
+
+        // writeback
+        ostream << chr << "(0x" << std::hex << +chr << std::dec << ")" << std::endl;
 
         // currently, there is only one command,
         // so there is no need for a header.
@@ -226,54 +232,58 @@ public:
             // transition from timestamp
             if (mState == ParseState::timezone)
             {
-                iostream << "Spurious space.";
+                ostream << "Spurious space. Press Enter to apply.";
                 reset();
                 return false;
             }
             // else
             mState = ParseState::timezone;
-            iostream << " Now at timezone ";
+            ostream << std::endl << "Now at timezone" << std::endl;
             return false;
         }
 
-        if (chr == '\n')
+        if (chr == '\n' || chr == '\r')
         {
             // see that as an "apply"
-            std::optional<const char*> maybeMsg;
-            const auto [timezone_identifier, len] = mTzParser.get();
-            if (len > 0)
+            const auto [tzString, len] = mTzParser.get();
+            if (len == 0)
             {
-
-                iostream << "Setting timezone '" << timezone_identifier << "'" << std::endl;
-                setenv("TZ", timezone_identifier, 1);
-                // I currently don't know a way to check for success / correct timezone
-                tzset();
+                ostream << "Empty timezone identifier." << std::endl;
+                reset();
+                return false;
             }
+            // else
+            ostream << "Setting timezone '" << tzString << "'" << std::endl;
+            setenv("TZ", tzString, 1);
+            // I currently don't know a way to check for success / correct timezone
+            tzset();
+
             const auto maybeParsedTime_ms = mTimeParser.parseBuffer();
-            reset();
             if (not maybeParsedTime_ms)
             {
-                iostream << "Could not parse timestamp: " << maybeParsedTime_ms.error() << std::endl;
+                ostream << "Could not parse timestamp: " << maybeParsedTime_ms.error() << std::endl;
+                reset();
                 return false;
             }
             // else: could parse it!
 
             // OK is the magic ACK value for the settime.py script
-            iostream << "Applying timestamp " << *maybeParsedTime_ms << ": OK" << std::endl;
+            ostream << "Applying timestamp " << *maybeParsedTime_ms << ": OK" << std::endl;
 
             // Was clocksource::Internal::getTimeSinceReferenceStable_us()
             // TODO: Decide whether to use abstraction again? Perhaps interface to std::duration?
             timeManager.setAbsoluteTime_ms(*maybeParsedTime_ms, time_us_64());
 
+            reset();
             return true;
         }
 
         // any other char
 
-        if (!isprint(chr) || chr == '\r')
+        if (!isprint(chr))
         {
             // ignore unprintables and \r for now
-            // iostream << "unprintable char (%02X)", chr);
+            ostream << "ignoring unprintable char (0x" << std::hex << +chr << std::dec << ")" << std::endl;
             return false;
         }
         switch (mState)
@@ -281,25 +291,23 @@ public:
         case ParseState::timestamp:
             if (const auto maybeParseError = mTimeParser.consume_character_ms(chr))
             {
+                ostream << "Could not consume time character ";
+                ostream << "'" << chr << " (" << std::hex << +chr << std::dec << ")'";
+                ostream << ": " << *maybeParseError;
                 reset();
-                iostream << "Could not consume time character ";
-                iostream << "'" << chr << " (" << std::hex << +chr << std::dec << ")'";
-                iostream << ": " << *maybeParseError;
                 return false;
             }
             break;
         case ParseState::timezone:
             if (!mTzParser.consumeCharacter(chr))
             {
+                ostream << "Could not consume timezone character ";
+                ostream << "'" << chr << " (" << std::hex << +chr << std::dec << ")'";
                 reset();
-                iostream << "Could not consume timezone character ";
-                iostream << "'" << chr << " (" << std::hex << +chr << std::dec << ")'";
                 return false;
             }
         }
 
-        // writeback
-        iostream << chr;
         return false;
     }
 
@@ -307,13 +315,15 @@ private:
     void
     reset()
     {
+        ostream << std::endl << "reset" << std::endl;
+        ostream << "Expecting timestamp" << std::endl;
         mState = ParseState::timestamp;
         mTimeParser.reset();
         mTzParser.reset();
-        iostream << "reset" << std::endl;
     }
 
-    std::iostream& iostream;
+    std::istream& istream;
+    std::ostream& ostream;
     ParseState mState;
 
     AbsoluteTimeManager& timeManager;

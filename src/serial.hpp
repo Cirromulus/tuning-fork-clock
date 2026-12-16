@@ -127,7 +127,7 @@ public:
 
 
 template <std::size_t readBufSize, std::size_t writeBufSize>
-struct UartIoStream : public std::iostream, public UartIStream<readBufSize>, public UartOStream<writeBufSize>
+struct UartIoStream : public UartIStream<readBufSize>, public UartOStream<writeBufSize>
 {
     UartIoStream(uart_inst_t* uart) : UartIStream<readBufSize>{uart}, UartOStream<writeBufSize>{uart}
     {}
