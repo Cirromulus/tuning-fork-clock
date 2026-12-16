@@ -45,7 +45,7 @@ Factors for period error estimation based on temp gradient:
 
 // The following values are taken from plot.py calculations. DIY if you want to change that.
 inline constexpr std::array temperatureCalibrationPolynom {
-    75., // Could be seen as "average".
+    2257.336, // Could be seen as "average".
     0., // Can be seen as temperature depencence
     0., // "nonlinearity" of temperature dependence
 };

@@ -57,7 +57,6 @@ Clock::update()
     // ------ The Interesting Thing ------
     const double period = mPeriodEstimator.consumeNextMeasurement(envMeasurement.temperature_centidegree);
     const double delta = newForkMeasurement.fork_counts_delta * period;
-    std::cout << "period: " << period << " * counts: " << newForkMeasurement.fork_counts_delta << " = delta: " << delta << std::endl;
 
     mAbsTime.increaseDelta_us(delta);
     // -----------------------------------
