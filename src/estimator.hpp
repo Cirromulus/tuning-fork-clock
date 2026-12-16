@@ -29,7 +29,7 @@ private:
     std::array<double, numberOfPolynoms> mPolynoms;
 };
 
-
+// Maybe we can get away with no time delta here because samples are very equally long
 struct Damper
 {
     constexpr
@@ -86,7 +86,7 @@ public:
     {}
 
     /**
-     * @return Delta Time in microseconds
+     * @return Time of one cycle in microseconds
      */
 
     template <typename MeasurementType>

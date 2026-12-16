@@ -5,22 +5,6 @@ CSVLogger::addDataPoint(Clock::LogPoint const& s)
 {
     // I would like to make that more generic. Enum -> Type & member translation with templates?
 
-
-    // printf("\n");
-
-    // printf("\t@cycles     : %u.%d\n",
-    //         s.fork.pllSignal.numCycles,
-    //         s.fork.pllSignal.phase
-    //     );
-    // printf("\tdelta cycles: %u.%d\n",
-    //         s.fork.fork_counts_delta,
-    //         s.fork.fork_phase_delta
-    //     );
-    // printf("\tdelta_t     : %lld counts\n", s.fork.deltaT.count());
-    // printf("\tdelta_t     : %fs\n", std::chrono::duration<double>(s.fork.deltaT));
-    // printf("\tfrequency   : %fHz\n", s.fork.pllSignal.frequencyHz);
-    // printf("\tlocked      : %s\n", s.fork.pllState.isLocked() ? "true" : "false");
-
     if (mConfig.period)
     {
         add(s.fork.fork_counts_delta);

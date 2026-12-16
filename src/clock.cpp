@@ -55,9 +55,10 @@ Clock::update()
     const BME280::EnvironmentMeasurement& envMeasurement = mEnvMeasurement.getLast();
 
     // ------ The Interesting Thing ------
-    // FIXME: Previously the fact that we have something meant we advanced "numSamples" into the future.
-    // Now we should either limit by checking forkMeasurement, or add the actual numCycles to this measurement function call!
-    const double delta = mPeriodEstimator.consumeNextMeasurement(envMeasurement.temperature_centidegree);
+    const double period = mPeriodEstimator.consumeNextMeasurement(envMeasurement.temperature_centidegree);
+    const double delta = newForkMeasurement.fork_counts_delta * period;
+    std::cout << "period: " << period << " * counts: " << newForkMeasurement.fork_counts_delta << " = delta: " << delta << std::endl;
+
     mAbsTime.increaseDelta_us(delta);
     // -----------------------------------
 
@@ -71,7 +72,7 @@ Clock::update()
     return LogPoint {
         .fork = newForkMeasurement,
         .env = envMeasurement,
-        .estimatedCorrectedDuration_us = delta,
+        .estimatedCorrectedDuration_us = delta, // or period?
         .time = {
             .internalReferenceTimestamp_us = internalReference_us,
             .externalReferenceTimestamp_us = maybeExternalReference_us.value_or(0),

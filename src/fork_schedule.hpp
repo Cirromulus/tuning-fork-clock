@@ -38,6 +38,7 @@ public:
         // full cycles since last update
         uint32_t fork_counts_delta;
         double fork_phase_delta;
+        // ------
 
         // Important: using "native" precision instead of double.
         typename ClockSource::duration deltaT;

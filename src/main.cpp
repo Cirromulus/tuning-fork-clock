@@ -40,10 +40,10 @@ main()
     UartIoStream<16, 128> uartstream{setupUartPort()};
     UsbSerialIstream<16> nonblockCin{};
 
-    CSVLogger logger{uartstream};   // with default config
+    CSVLogger logger{std::cout, {.humanReadables = true}};   // with default config
 
     Clock clock{display, status};
-    CommandParser commandParser{nonblockCin, std::cout, clock.getTimeManager()};
+    CommandParser commandParser{uartstream, uartstream, clock.getTimeManager()};
 
     // ----- init
 
