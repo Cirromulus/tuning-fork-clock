@@ -38,11 +38,12 @@ main()
     display.showInfo("Startup", {.fade_in = true, .fade_out = true});
 
     UartIoStream<16, 128> uartstream{setupUartPort()};
-    
+    UsbSerialIstream<16> nonblockCin{};
+
     CSVLogger logger{uartstream};   // with default config
 
     Clock clock{display, status};
-    CommandParser commandParser{uartstream, uartstream, clock.getTimeManager()};
+    CommandParser commandParser{nonblockCin, std::cout, clock.getTimeManager()};
 
     // ----- init
 

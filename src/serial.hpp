@@ -133,69 +133,56 @@ struct UartIoStream : public UartIStream<readBufSize>, public UartOStream<writeB
     {}
 };
 
-// class UsbSerial : public Serial
-// {
-// public:
-//     void
-//     print(const char c) const override
-//     {
-//         stdio_putchar(c);
-//     }
+// ----- USB Serial
 
-//     void
-//     print(const char* buf) const override
-//     {
-//         int len = (int)strlen(buf);
-//         stdio_put_string(buf, len, false, false);
-//         stdio_flush();
-//     }
+// Special implementation that should be non-blocking
+template<std::size_t N>
+class UsbSerialInputStreamBuf : public std::streambuf
+{
+    std::array<char, N> mBuffer{};
 
-//     bool
-//     hasChar() const override
-//     {
-//         // weird Hack that relies on the fact that USB CDC is set up the way it is
-//         return tud_cdc_available();
-//     }
+protected:
+    int_type underflow() override
+    {
+        // Already buffered characters?
+        if (gptr() < egptr())
+            return traits_type::to_int_type(*gptr());
 
-//     char
-//     getChar() const override
-//     {
-//         return stdio_getchar();
-//     }
-// };
+        // Read currently available USB CDC data.
+        const auto available = tud_cdc_available();
 
-// class Uart : public Serial
-// {
-// public:
-//     Uart(uart_inst_t* uart) : mUart(uart)
-//     {
-//     }
+        if (available == 0)
+            return traits_type::eof();
 
-//     void
-//     print(const char c) const override
-//     {
-//         uart_putc(mUart, c);
-//     }
+        const auto count = tud_cdc_read(
+            mBuffer.data(),
+            std::min<std::size_t>(available, N)
+        );
 
-//     void
-//     print(const char* buf) const override
-//     {
-//         uart_puts(mUart, buf);
-//     }
+        if (count == 0)
+            return traits_type::eof();
 
-//     bool
-//     hasChar() const override
-//     {
-//         return uart_is_readable(mUart);
-//     }
+        setg(mBuffer.data(), mBuffer.data(), mBuffer.data() + count);
 
-//     char
-//     getChar() const override
-//     {
-//         // FIXME: Find out why spurious MSBit is set on every fourth char.
-//         // Perhaps unintentional FIFO flag? Or "EOF"?
-//         return uart_getc(mUart) & 0x7F;
-//     }
-// private:
-//     uart_inst_t* mUart;
-// };
+        return traits_type::to_int_type(*gptr());
+    }
+
+public:
+    UsbSerialInputStreamBuf()
+    {
+        setg(mBuffer.data(), mBuffer.data(), mBuffer.data());
+    }
+};
+
+template<std::size_t N>
+class UsbSerialIstream : public std::istream
+{
+    UsbSerialInputStreamBuf<N> mBuffer;
+
+public:
+    UsbSerialIstream()
+        : std::istream(nullptr)
+    {
+        rdbuf(&mBuffer);
+    }
+};

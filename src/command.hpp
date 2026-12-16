@@ -217,11 +217,13 @@ public:
 
         if (not istream.get(chr))
         {
+            // retry on EOF, which is the intended behavior for checking individual chars
+            istream.clear();
             return false;
         }
 
         // writeback
-        ostream << chr << "(0x" << std::hex << +chr << std::dec << ")" << std::endl;
+        ostream << chr; // << "(0x" << std::hex << +chr << std::dec << ")" << std::endl;
 
         // currently, there is only one command,
         // so there is no need for a header.
