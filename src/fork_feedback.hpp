@@ -38,9 +38,6 @@ gpioToAdcOffs(uint gpio)
 } // namespace detail
 
 // This might need to be done in PIO
-/**
- * /tparam phaseOffset TODO: calculate from percentage area under curve
- */
 template <double threshold = .1, double phaseOffset = 0>
 struct FeedbackTiming
 {
@@ -104,6 +101,16 @@ public:
             gpio_put(params.debugPllUpdatePin, true);
 
         const typename ThePll::State state = mPll.update(val);
+        // FIXME: The fork itself is _not_ ferromagnetic.
+        // It will be pushed / pulled by a _change_ in magnetic field.
+        // Currently, this drives the coil binary 0/1, so there is
+        // a sudden, extreme change in field that nudges the fork.
+        // However, this is not enough to start the fork.
+        // It probably needs a sine wave to 1. get the fork started,
+        // and 2. drive it with fewer overtones.
+        // TODO: PWM with sine lookup and phase / frequency.
+        // Ideally driven by DMA and only updated in phase / frequency
+        // in this function, so that jitter is lower.
         gpio_put(params.drivePin, mFeedback(mPll.getLast().phase));
         mutex_exit(&mPllSignalMutex);
 
